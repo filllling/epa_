@@ -528,6 +528,12 @@
       padding: 0;
     }
 
+    .upload-fields-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+
     .upload-field {
       margin-top: 12px;
     }
@@ -1550,6 +1556,49 @@
         font-size: 13px;
         bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       }
+
+      .upload-dialog {
+        width: min(520px, 100%);
+        padding: 12px 14px;
+      }
+
+      .upload-head {
+        margin-bottom: 8px;
+      }
+
+      .upload-dropzone {
+        padding: 10px 12px;
+        gap: 3px;
+      }
+
+      .upload-fields-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+
+      .upload-field {
+        margin-top: 8px;
+      }
+
+      .upload-field label {
+        margin-bottom: 3px;
+      }
+
+      .upload-field input[type="text"],
+      .upload-field input[type="password"],
+      .upload-field textarea {
+        padding: 6px 8px;
+        font-size: 13px;
+      }
+
+      .upload-note {
+        margin-top: 6px;
+        font-size: 10px;
+      }
+
+      .upload-actions {
+        margin-top: 10px;
+      }
     }
 
     .fs-story-area {
@@ -1699,13 +1748,15 @@
         <div class="upload-drop-sub">自动压缩上传到云端，所有打开相册的朋友实时可见</div>
       </div>
       <div id="upload-preview-list" class="upload-preview-list"></div>
-      <div class="upload-field">
-        <label for="upload-passcode-input">上传暗号（首次填写后本机自动记住）</label>
-        <input type="password" id="upload-passcode-input" maxlength="32" autocomplete="off" placeholder="请输入内部暗号" />
-      </div>
-      <div class="upload-field">
-        <label for="upload-meta-input">卡片标题（选填）</label>
-        <input type="text" id="upload-meta-input" maxlength="40" placeholder="例如：2027 元旦合影（留空默认用日期或文件名）" />
+      <div class="upload-fields-grid">
+        <div class="upload-field">
+          <label for="upload-passcode-input">上传暗号（首次后本机记住）</label>
+          <input type="password" id="upload-passcode-input" maxlength="32" autocomplete="off" placeholder="请输入内部暗号" />
+        </div>
+        <div class="upload-field">
+          <label for="upload-meta-input">卡片标题（选填）</label>
+          <input type="text" id="upload-meta-input" maxlength="40" placeholder="例如：2027 元旦合影" />
+        </div>
       </div>
       <div class="upload-field">
         <label for="upload-story-input">记忆文案（选填）</label>
@@ -4103,6 +4154,8 @@
         } catch (err) { }
         showError('');
         modal.classList.add('open');
+        const dialogEl = modal.querySelector('.upload-dialog');
+        if (dialogEl) dialogEl.scrollTop = 0;
       }
 
       function closeModal(e) {
