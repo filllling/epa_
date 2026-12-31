@@ -121,7 +121,7 @@ export function createProGallery({
     realtimeChannel: null,
   };
 
-  let rootEl, folderStripEl, backRingBtn, manageFolderBtn, newFolderBtn, gridEl, subTitleEl, subMetaEl, gestureToastEl;
+  let rootEl, folderStripEl, manageFolderBtn, newFolderBtn, gridEl, subTitleEl, subMetaEl, gestureToastEl;
   let lbEl, lbStageEl, lbImgWrapEl, lbImgEl, lbCounterEl, lbOrigLinkEl, lbZoomBtnEl;
   let lbPrevBtn, lbNextBtn, lbTitleEl, lbStoryEl, lbFolderSelectEl, lbEditBtn, lbDeleteBtn;
   let lbCommentsTitleEl, lbCommentListEl, lbNickInput, lbPassInput, lbPassSavedBtn, lbTextInput, lbSendBtn, lbComposerErr;
@@ -253,7 +253,6 @@ export function createProGallery({
         <div class="pg-toolbar-inner">
           <div class="pg-folder-strip" role="tablist" aria-label="相册文件夹"></div>
           <div class="pg-toolbar-actions">
-            <button type="button" class="pg-action-btn" data-act="back-ring" title="返回 3D 环形画廊">← 画廊</button>
             <button type="button" class="pg-action-btn" data-act="manage-folder" style="display:none;">管理</button>
             <button type="button" class="pg-action-btn" data-act="new-folder">+ 文件夹</button>
           </div>
@@ -274,17 +273,12 @@ export function createProGallery({
     document.body.appendChild(gestureToastEl);
 
     folderStripEl = rootEl.querySelector('.pg-folder-strip');
-    backRingBtn = rootEl.querySelector('[data-act="back-ring"]');
     manageFolderBtn = rootEl.querySelector('[data-act="manage-folder"]');
     newFolderBtn = rootEl.querySelector('[data-act="new-folder"]');
     gridEl = rootEl.querySelector('.pg-grid');
     subTitleEl = rootEl.querySelector('.pg-section-title');
     subMetaEl = rootEl.querySelector('.pg-section-meta');
 
-    backRingBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      onRequestBackToRing();
-    });
     newFolderBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       openFolderDialog('create');
@@ -1610,6 +1604,32 @@ export function createProGallery({
     },
     addPhoto(photo) {
       applyPhotoUpdate(photo);
+    },
+    openLightboxByPhoto({ id = null, url = null } = {}) {
+      let target = null;
+      if (id) target = state.photos.find((p) => p.id === id);
+      if (!target && url) {
+        const clean = String(url).replace(/^\.\//, '');
+        target = state.photos.find((p) => p.public_url === clean || p.public_url === url);
+      }
+      if (!target) return false;
+      state.lightboxList = [...state.photos];
+      const idx = state.lightboxList.findIndex((p) => p.id === target.id);
+      if (idx === -1) return false;
+      state.lightboxIndex = idx;
+      state.zoomScale = 1;
+      state.panX = 0;
+      state.panY = 0;
+      setSheetOpen(false);
+      applyImageTransform();
+      if (!lbNickInput.value) lbNickInput.value = getSavedNickname();
+      syncComposerPasscodeUI();
+      showComposerError('');
+      lbEl.classList.add('is-open');
+      requestAnimationFrame(() => lbEl.classList.add('is-visible'));
+      pushNavHistory('lightbox');
+      renderLightboxCurrent();
+      return true;
     },
     getFolders() {
       return [...state.folders];

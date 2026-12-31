@@ -9,7 +9,7 @@
   <link
     href="https://gs.jurieo.com/gemini/fonts-googleapis/css2?family=Great+Vibes&family=Ma+Shan+Zheng&family=Long+Cang&family=Noto+Sans+SC:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="./gallery.css?v=20270103">
+  <link rel="stylesheet" href="./gallery.css?v=20270104">
   <style>
     html {
       margin: 0;
@@ -650,6 +650,71 @@
       color: #8f8a82;
       margin-top: 6px;
       text-align: center;
+    }
+
+    /* 3D 星云形态切换栏（仅在星云粒子模式下显示） */
+    #particle-mode-bar {
+      position: fixed;
+      left: 50%;
+      bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 95;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 4px;
+      background: rgba(10, 10, 14, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    #particle-mode-bar.is-visible {
+      display: inline-flex;
+    }
+
+    .pm-btn {
+      height: 28px;
+      padding: 0 11px;
+      border: none;
+      border-radius: 2px;
+      background: transparent;
+      color: rgba(235, 230, 220, 0.66);
+      font-size: 11.5px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .pm-btn:hover {
+      color: #fff;
+    }
+
+    .pm-btn.is-active {
+      background: rgba(236, 200, 146, 0.2);
+      color: #f8eedc;
+    }
+
+    #particle-hint {
+      position: fixed;
+      left: 50%;
+      bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 94;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      letter-spacing: 0.1em;
+      color: rgba(235, 230, 220, 0.48);
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    #particle-hint.is-visible {
+      opacity: 1;
     }
 
     /* 零点跨年祝福叠层 */
@@ -1566,6 +1631,14 @@
         bottom: calc(10px + env(safe-area-inset-bottom, 0px));
       }
 
+      #particle-mode-bar {
+        bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+      }
+
+      #particle-hint {
+        display: none;
+      }
+
       .upload-dialog {
         width: min(520px, 100%);
         padding: 12px 14px;
@@ -1672,6 +1745,12 @@
     </svg>
   </button>
   <button id="quick-wall-btn" type="button" aria-label="打开照片墙">进入照片墙</button>
+  <div id="particle-hint">拖动旋转 · 双指缩放 · 点击照片看详情</div>
+  <div id="particle-mode-bar" role="group" aria-label="粒子形态切换">
+    <button type="button" class="pm-btn is-active" data-shape="heart">心形</button>
+    <button type="button" class="pm-btn" data-shape="2027">2027</button>
+    <button type="button" class="pm-btn" data-shape="scatter">星散</button>
+  </div>
   <button id="ny-burst-btn" type="button" aria-label="放一组跨年烟花" title="放一组跨年烟花">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
       <line x1="8" y1="1.5" x2="8" y2="5" />
@@ -1742,8 +1821,8 @@
           min="0" max="0.08" step="0.002" value="0.002"></div>
       <div class="ctrl-group"><label><span>音量</span><span><span id="val-vol">60</span>%</span></label><input type="range" id="volume-slider"
           min="0" max="100" step="1" value="60"></div>
-      <div class="ctrl-group"><label><span>梦幻辉光强度</span><span id="val-bloom">1.0</span></label><input type="range"
-          id="bloom-strength" min="0.0" max="2.0" step="0.1" value="1.0"></div>
+      <div class="ctrl-group"><label><span>梦幻辉光强度</span><span id="val-bloom">0.8</span></label><input type="range"
+          id="bloom-strength" min="0.0" max="1.6" step="0.1" value="0.8"></div>
     </div>
   </div>
 
@@ -1804,11 +1883,11 @@
     // Gesture recognition removed — using UI controls instead
     import QRCode from 'https://esm.sh/qrcode@1.5.3';
     import gsap from 'https://esm.sh/gsap@3.12.5';
-    import { createProGallery } from './gallery.js?v=20270103';
+    import { createProGallery } from './gallery.js?v=20270104';
 
     const CONFIG = {
       goldCount: 1200, silverCount: 800, gemCount: 700, emeraldCount: 550, dustCount: 2400,
-      camDistance: 105, bloomStrength: 1.0, bloomThreshold: 0.2, bloomRadius: 0.7,
+      camDistance: 108, bloomStrength: 0.8, bloomThreshold: 0.72, bloomRadius: 0.55,
       bloomRes: 0.65, pixelCap: 1.3, baseSphereSegs: 7,
     };
     const PHOTO_ORIGINALS = {
@@ -1912,7 +1991,13 @@
         }
       } catch (e) { }
     }
-    let blendFactor = 1;   // 心形始终可见（无手势控制）
+    let blendFactor = 1;
+    let particleShape = 'heart'; // 'heart' | '2027' | 'scatter'
+    let particleYaw = 0, particlePitch = 0, particleVelYaw = 0, particleVelPitch = 0;
+    let particleZoomFactor = 1, particleTargetZoom = 1;
+    let isParticleDragging = false;
+    let softParticleTex = null;
+    let points2027Pool = [];
 
     let scene, camera, renderer, composer, mainGroup = new THREE.Group();
     let goldMesh, silverMesh, gemMesh, emeraldMesh, dustSystem, starFieldMat;
@@ -2017,33 +2102,47 @@
       camera.position.set(0, 0, CONFIG.camDistance);
       renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.pixelCap));
-      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.3;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
       container.appendChild(renderer.domElement);
 
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.add(new THREE.AmbientLight(0xffffff, 0.2));
+      scene.add(new THREE.AmbientLight(0xffffff, 0.22));
 
-      const sl = new THREE.SpotLight(0xffd700, 150); sl.position.set(40, 90, 50); scene.add(sl);
-      const bl = new THREE.PointLight(0xff758c, 80, 250); bl.position.set(-50, -20, 50); scene.add(bl);
-      const gl = new THREE.PointLight(0xffb6c1, 60, 200); gl.position.set(50, -40, -30); scene.add(gl);
+      const sl = new THREE.SpotLight(0xffd700, 140); sl.position.set(40, 90, 50); scene.add(sl);
+      const bl = new THREE.PointLight(0xff758c, 75, 250); bl.position.set(-50, -20, 50); scene.add(bl);
+      const gl = new THREE.PointLight(0xffb6c1, 55, 200); gl.position.set(50, -40, -30); scene.add(gl);
 
       const renderPass = new RenderPass(scene, camera);
       const bloomRes = CONFIG.bloomRes;
       const bw = 800, bh = 600;
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), 1.5, 0.4, 0.85);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), CONFIG.bloomStrength, CONFIG.bloomRadius, CONFIG.bloomThreshold);
       bloomPass.threshold = CONFIG.bloomThreshold; bloomPass.strength = CONFIG.bloomStrength; bloomPass.radius = CONFIG.bloomRadius;
       composer = new EffectComposer(renderer); composer.addPass(renderPass); composer.addPass(bloomPass);
+
+      softParticleTex = createSoftParticleTexture();
+      points2027Pool = sampleText2027Points(6000);
 
       resizeThree('init'); applyViewportCSS();
 
       createMaterialsAndMeshes(); createDust(); createStarField(); createSnow();
       createRingParticleSystem(); createTrailSystem();
       scene.add(mainGroup);
+      setupParticleInteractions();
+
+      function getAdaptiveCamDistance() {
+        const { width, height } = getViewportSize();
+        const aspect = width / Math.max(1, height);
+        const base = aspect < 0.78
+          ? Math.min(170, CONFIG.camDistance / Math.max(0.6, aspect * 1.16))
+          : CONFIG.camDistance;
+        return base * particleZoomFactor;
+      }
 
       function resizeThree(reason) {
         const { width, height } = getViewportSize();
         camera.aspect = width / height; camera.updateProjectionMatrix();
+        camera.position.z = getAdaptiveCamDistance();
         renderer.setSize(width, height, true);
         if (composer) {
           const bw = Math.round(width * CONFIG.bloomRes);
@@ -2136,6 +2235,61 @@
       });
     }
 
+    function createSoftParticleTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const gctx = c.getContext('2d');
+      const g = gctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.28, 'rgba(255,255,255,0.85)');
+      g.addColorStop(0.62, 'rgba(255,255,255,0.22)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      gctx.fillStyle = g;
+      gctx.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function sampleText2027Points(targetCount) {
+      const c = document.createElement('canvas');
+      c.width = 440; c.height = 170;
+      const gctx = c.getContext('2d');
+      gctx.fillStyle = '#000';
+      gctx.fillRect(0, 0, c.width, c.height);
+      gctx.fillStyle = '#fff';
+      gctx.textAlign = 'center';
+      gctx.textBaseline = 'middle';
+      gctx.font = '700 122px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif';
+      gctx.fillText('2027', c.width / 2, c.height / 2 + 4);
+      const data = gctx.getImageData(0, 0, c.width, c.height).data;
+      const lit = [];
+      for (let y = 0; y < c.height; y += 2) {
+        for (let x = 0; x < c.width; x += 2) {
+          if (data[(y * c.width + x) * 4] > 110) {
+            lit.push([
+              (x / c.width - 0.5) * 56,
+              (0.5 - y / c.height) * 23 + 2,
+            ]);
+          }
+        }
+      }
+      const pts = [];
+      for (let i = 0; i < targetCount; i++) {
+        if (lit.length > 0) {
+          const pick = lit[Math.floor(Math.random() * lit.length)];
+          pts.push(new THREE.Vector3(
+            pick[0] + (Math.random() - 0.5) * 0.7,
+            pick[1] + (Math.random() - 0.5) * 0.7,
+            (Math.random() - 0.5) * 5.2
+          ));
+        } else {
+          pts.push(randomSpherePoint(24));
+        }
+      }
+      return pts;
+    }
+
     function getHeartPoint(t, phi, rR) {
       const s = Math.sin(t);
       const s3 = s * s * s;
@@ -2151,37 +2305,39 @@
     }
 
     function createMaterialsAndMeshes() {
-      const goldMat = new THREE.MeshPhysicalMaterial({ color: 0xffb6c1, metalness: 0.9, roughness: 0.15, clearcoat: 1.0, emissive: 0xff4466, emissiveIntensity: 0.2 });
-      const silverMat = new THREE.MeshPhysicalMaterial({ color: 0xffd700, metalness: 1.0, roughness: 0.1, clearcoat: 1.0 });
-      const gemMat = new THREE.MeshPhysicalMaterial({ color: 0xff3366, metalness: 0.2, roughness: 0.0, transmission: 0.8, thickness: 1.5, emissive: 0xaa0022, emissiveIntensity: 0.4 });
-      const emeraldMat = new THREE.MeshPhysicalMaterial({ color: 0xfecfef, metalness: 0.5, roughness: 0.1, transmission: 0.5, thickness: 1.2 });
+      const goldMat = new THREE.MeshPhysicalMaterial({ color: 0xf4c2c2, metalness: 0.9, roughness: 0.16, clearcoat: 1.0, emissive: 0xd96b7e, emissiveIntensity: 0.85 });
+      const silverMat = new THREE.MeshPhysicalMaterial({ color: 0xf5d08a, metalness: 1.0, roughness: 0.12, clearcoat: 1.0, emissive: 0xd49a42, emissiveIntensity: 0.9 });
+      const gemMat = new THREE.MeshPhysicalMaterial({ color: 0xff4b73, metalness: 0.25, roughness: 0.05, transmission: 0.65, thickness: 1.2, emissive: 0xd41c4a, emissiveIntensity: 1.15 });
+      const emeraldMat = new THREE.MeshPhysicalMaterial({ color: 0xfbe5d6, metalness: 0.55, roughness: 0.14, transmission: 0.4, thickness: 1.0, emissive: 0xc9965b, emissiveIntensity: 0.55 });
 
       const segs = CONFIG.baseSphereSegs;
-      goldMesh = createInstancedMesh(new THREE.SphereGeometry(0.55, segs, segs), goldMat, CONFIG.goldCount, logicData.gold);
-      silverMesh = createInstancedMesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), silverMat, CONFIG.silverCount, logicData.silver);
-      gemMesh = createInstancedMesh(new THREE.OctahedronGeometry(0.55, 0), gemMat, CONFIG.gemCount, logicData.gem);
-      emeraldMesh = createInstancedMesh(new THREE.ConeGeometry(0.35, 0.85, 5), emeraldMat, CONFIG.emeraldCount, logicData.emerald);
+      goldMesh = createInstancedMesh(new THREE.SphereGeometry(0.48, segs, segs), goldMat, CONFIG.goldCount, logicData.gold, 0);
+      silverMesh = createInstancedMesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), silverMat, CONFIG.silverCount, logicData.silver, CONFIG.goldCount);
+      gemMesh = createInstancedMesh(new THREE.OctahedronGeometry(0.5, 0), gemMat, CONFIG.gemCount, logicData.gem, CONFIG.goldCount + CONFIG.silverCount);
+      emeraldMesh = createInstancedMesh(new THREE.ConeGeometry(0.32, 0.78, 5), emeraldMat, CONFIG.emeraldCount, logicData.emerald, CONFIG.goldCount + CONFIG.silverCount + CONFIG.gemCount);
 
       const star = new THREE.Mesh(
-        new THREE.OctahedronGeometry(2.8, 0),
-        new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.9, roughness: 0, emissive: 0xffb6c1, emissiveIntensity: 2.0 })
+        new THREE.OctahedronGeometry(2.5, 0),
+        new THREE.MeshPhysicalMaterial({ color: 0xfff8ec, metalness: 0.9, roughness: 0, emissive: 0xf5c97a, emissiveIntensity: 1.8 })
       );
-      star.userData = { treePos: new THREE.Vector3(0, 21, 0), scatterPos: new THREE.Vector3(0, 60, 0) };
+      star.userData = { treePos: new THREE.Vector3(0, 21, 0), pos2027: new THREE.Vector3(0, 17, 0), scatterPos: new THREE.Vector3(0, 60, 0) };
       star.position.copy(star.userData.treePos); mainGroup.add(star); logicData.star = star;
     }
 
-    function createInstancedMesh(geo, mat, count, dataArray) {
+    function createInstancedMesh(geo, mat, count, dataArray, offset2027 = 0) {
       const mesh = new THREE.InstancedMesh(geo, mat, count);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mainGroup.add(mesh);
+      const poolLen = points2027Pool.length || 1;
       for (let i = 0; i < count; i++) {
         const t = Math.random() * Math.PI * 2;
         const phi = (Math.random() - 0.5) * Math.PI * 0.6;
         const rR = 0.88 + 0.12 * Math.random();
         const treePos = getHeartPoint(t, phi, rR);
+        const pos2027 = points2027Pool[(offset2027 + i) % poolLen]?.clone() || treePos.clone();
         const scatterPos = randomSpherePoint(40 + Math.random() * 50);
         dataArray.push({
-          treePos, scatterPos, currentPos: treePos.clone(),
-          scale: 0.6 + Math.random() * 0.7,
+          treePos, pos2027, scatterPos, currentPos: treePos.clone(),
+          scale: 0.55 + Math.random() * 0.65,
           rotSpeed: { x: Math.random() * 0.02, y: Math.random() * 0.02 },
           rotation: new THREE.Euler(Math.random() * Math.PI, Math.random() * Math.PI, 0)
         });
@@ -2192,46 +2348,41 @@
     function createDust() {
       const geo = new THREE.BufferGeometry();
       const pos = new Float32Array(CONFIG.dustCount * 3);
+      const poolLen = points2027Pool.length || 1;
       for (let i = 0; i < CONFIG.dustCount; i++) {
         const t = Math.random() * Math.PI * 2;
         const phi = (Math.random() - 0.5) * Math.PI * 0.6;
         const rR = 0.85 + 0.15 * Math.random();
         const hp = getHeartPoint(t, phi, rR);
+        const p2027 = points2027Pool[(3400 + i) % poolLen]?.clone() || hp.clone();
         pos[i * 3] = hp.x; pos[i * 3 + 1] = hp.y; pos[i * 3 + 2] = hp.z;
-        logicData.dust.push({ treePos: hp.clone(), scatterPos: randomSpherePoint(80), currentPos: hp.clone(), velocity: Math.random() * 0.05 + 0.02 });
+        logicData.dust.push({ treePos: hp.clone(), pos2027: p2027, scatterPos: randomSpherePoint(78), currentPos: hp.clone(), velocity: Math.random() * 0.05 + 0.02 });
       }
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const mat = new THREE.PointsMaterial({ color: 0xffb6c1, size: 0.45, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+      const mat = new THREE.PointsMaterial({ color: 0xf3d292, map: softParticleTex, alphaTest: 0.01, size: 1.05, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false });
       dustSystem = new THREE.Points(geo, mat); mainGroup.add(dustSystem);
     }
 
     function createStarField() {
-      const gradCanvas = document.createElement('canvas');
-      gradCanvas.width = 2; gradCanvas.height = 512;
-      const gctx = gradCanvas.getContext('2d');
-      const grad = gctx.createLinearGradient(0, 0, 0, 512);
-      grad.addColorStop(0.0, '#080719'); grad.addColorStop(0.50, '#0d0d24'); grad.addColorStop(1.0, '#03030a');
-      gctx.fillStyle = grad; gctx.fillRect(0, 0, 2, 512);
-
       const addStars = (count, spread, size, color, opacity) => {
         const geo = new THREE.BufferGeometry();
         const p = []; for (let i = 0; i < count; i++) p.push((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread * 0.6, (Math.random() - 0.5) * spread - 350);
         geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-        const mat = new THREE.PointsMaterial({ color, size, transparent: true, opacity, blending: THREE.AdditiveBlending, sizeAttenuation: true, depthWrite: false });
+        const mat = new THREE.PointsMaterial({ color, map: softParticleTex, alphaTest: 0.01, size, transparent: true, opacity, blending: THREE.AdditiveBlending, sizeAttenuation: true, depthWrite: false });
         scene.add(new THREE.Points(geo, mat)); return mat;
       };
-      const mat1 = addStars(1800, 1500, 0.6, 0xffc0cb, 0.6);
-      const mat3 = addStars(150, 1200, 2.5, 0xffffff, 0.85);
+      const mat1 = addStars(1600, 1500, 1.35, 0xf5d4c8, 0.55);
+      const mat3 = addStars(160, 1200, 4.2, 0xfff5e4, 0.85);
       starFieldMat = { mat1, mat3 };
     }
 
     function createSnow() {
-      const geo = new THREE.BufferGeometry(); const pos = new Float32Array(1500 * 3);
-      for (let i = 0; i < 1500; i++) {
+      const geo = new THREE.BufferGeometry(); const pos = new Float32Array(1200 * 3);
+      for (let i = 0; i < 1200; i++) {
         pos[i * 3] = (Math.random() - 0.5) * 400; pos[i * 3 + 1] = Math.random() * 200 - 50; pos[i * 3 + 2] = (Math.random() - 0.5) * 400 - 200;
       }
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const mat = new THREE.PointsMaterial({ color: nyModeEnabled ? 0xfff0d4 : 0xfff0f5, size: 0.52, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+      const mat = new THREE.PointsMaterial({ color: nyModeEnabled ? 0xfff0d4 : 0xfff0f5, map: softParticleTex, alphaTest: 0.01, size: 1.4, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false });
       window.snowSystem = new THREE.Points(geo, mat); scene.add(window.snowSystem);
     }
 
@@ -2251,7 +2402,7 @@
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       const mat = new THREE.PointsMaterial({
-        color: nyModeEnabled ? 0xf3d292 : 0xffb6c1, size: 0.4, transparent: true, opacity: nyModeEnabled ? 0.28 : 0.18,
+        color: nyModeEnabled ? 0xf3d292 : 0xffb6c1, map: softParticleTex, alphaTest: 0.01, size: 1.15, transparent: true, opacity: nyModeEnabled ? 0.34 : 0.24,
         blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
       });
       const points = new THREE.Points(geo, mat);
@@ -2357,32 +2508,238 @@
       return tex;
     }
 
-    function addPhotoMeshFromTex(tex, w, h) {
-      // 用预加载好的纹理直接创建网格
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: false }));
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.15, h + 0.15, 0.05), new THREE.MeshPhysicalMaterial({ color: 0xff758c, roughness: 0.2, metalness: 0.8, clearcoat: 1.0 }));
-      frame.position.z = -0.04; mesh.add(frame);
+    function relayoutPhotoMeshes() {
+      const len = photoMeshes.length;
+      if (!len) return;
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      for (let i = 0; i < len; i++) {
+        const mesh = photoMeshes[i];
+        const frac = (i + 0.5) / len;
+        // 1. 心形外环星轨：均匀环绕在心形周围，不遮挡中心心形骨架
+        const ringAngle = (Math.PI * 2 * i) / len;
+        const band = (i % 3) - 1; // -1, 0, 1 三层错落
+        const orbitR = 26 + (i % 2) * 5.5;
+        const heartPos = new THREE.Vector3(
+          Math.cos(ringAngle) * orbitR,
+          band * 9.5 + Math.sin(ringAngle * 2) * 3.5 + 2,
+          Math.sin(ringAngle) * 17
+        );
+        // 2. 2027 形态外环：上下错落星环，中央留空清晰展示 2027 粒子字
+        const orbit2027Angle = (Math.PI * 2 * i) / len;
+        const pos2027 = new THREE.Vector3(
+          Math.cos(orbit2027Angle) * 35,
+          (i % 2 === 0 ? 1 : -1) * (16.5 + (i % 3) * 2.2) + Math.sin(orbit2027Angle * 2) * 2.5,
+          Math.sin(orbit2027Angle) * 15 - 2
+        );
+        // 3. 星散形态：斐波那契球面均匀分布，无扎堆重叠
+        const y = 1 - frac * 2;
+        const radiusAtY = Math.sqrt(Math.max(0, 1 - y * y));
+        const theta = goldenAngle * i;
+        const scatterR = 35;
+        const scatterPos = new THREE.Vector3(
+          Math.cos(theta) * radiusAtY * scatterR,
+          y * scatterR * 0.78,
+          Math.sin(theta) * radiusAtY * scatterR
+        );
+        mesh.userData.treePos = heartPos;
+        mesh.userData.pos2027 = pos2027;
+        mesh.userData.scatterPos = scatterPos;
+      }
+    }
 
-      const t = Math.random() * Math.PI * 2, phi = (Math.random() - 0.5) * Math.PI * 0.55, rR = 0.9 + 0.1 * Math.random();
-      const h_pos = getHeartPoint(t, phi, rR);
-      mesh.userData = { treePos: h_pos, scatterPos: randomSpherePoint(30) };
-      mesh.position.copy(mesh.userData.treePos); photoMeshes.push(mesh); mainGroup.add(mesh);
+    function addPhotoMeshFromTex(tex, w, h, meta = {}) {
+      // 略微压低照片亮度乘子并保持 toneMapped，避免被 Bloom 过曝炸白
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ map: tex, color: 0xd4d2ce, side: THREE.DoubleSide, fog: false, toneMapped: true })
+      );
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.04),
+        new THREE.MeshPhysicalMaterial({ color: 0xc8a974, roughness: 0.35, metalness: 0.78, clearcoat: 0.6 })
+      );
+      frame.position.z = -0.035; mesh.add(frame);
+
+      mesh.userData = {
+        treePos: new THREE.Vector3(0, 0, 0),
+        pos2027: new THREE.Vector3(0, 0, 0),
+        scatterPos: new THREE.Vector3(0, 0, 0),
+        photoUrl: meta.url || '',
+        uploadId: meta.uploadId || null,
+      };
+      photoMeshes.push(mesh);
+      mainGroup.add(mesh);
+      relayoutPhotoMeshes();
+      mesh.position.copy(mesh.userData.treePos);
       return mesh;
     }
 
+    function setParticleShape(shape) {
+      particleShape = shape;
+      if (shape === 'scatter') {
+        blendFactor = 0;
+      } else {
+        blendFactor = 1;
+      }
+      const slider = document.getElementById('blend-factor');
+      const valEl = document.getElementById('val-blend');
+      if (slider) slider.value = String(Math.round(blendFactor * 100));
+      if (valEl) valEl.textContent = String(Math.round(blendFactor * 100));
+      document.querySelectorAll('#particle-mode-bar .pm-btn').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.shape === shape);
+      });
+    }
+
+    function setupParticleInteractions() {
+      const el = document.getElementById('canvas-container');
+      if (!el) return;
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+      let startX = 0, startY = 0, lastX = 0, lastY = 0, moved = false;
+      let pinchStartDist = 0, pinchStartZoom = 1;
+      let lastEmptyTap = 0;
+
+      function tryPickPhoto(clientX, clientY) {
+        if (!proGallery || !photoMeshes.length) return false;
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(photoMeshes, false);
+        if (hits.length > 0) {
+          const hitMesh = hits[0].object;
+          const ok = proGallery.openLightboxByPhoto({
+            id: hitMesh.userData?.uploadId || null,
+            url: hitMesh.userData?.photoUrl || null,
+          });
+          return ok;
+        }
+        return false;
+      }
+
+      function onDown(x, y) {
+        isParticleDragging = true;
+        moved = false;
+        startX = lastX = x;
+        startY = lastY = y;
+        particleVelYaw = 0;
+        particleVelPitch = 0;
+      }
+
+      function onMove(x, y) {
+        if (!isParticleDragging) return;
+        const dx = x - lastX;
+        const dy = y - lastY;
+        if (Math.hypot(x - startX, y - startY) > 7) moved = true;
+        particleYaw += dx * 0.0065;
+        particlePitch = Math.max(-0.85, Math.min(0.85, particlePitch + dy * 0.0055));
+        particleVelYaw = dx * 0.0045;
+        particleVelPitch = dy * 0.0035;
+        lastX = x; lastY = y;
+      }
+
+      function onUp(x, y) {
+        if (!isParticleDragging) return;
+        isParticleDragging = false;
+        if (!moved) {
+          const hit = tryPickPhoto(x, y);
+          if (!hit) {
+            const now = Date.now();
+            if (now - lastEmptyTap < 320) {
+              const order = ['heart', '2027', 'scatter'];
+              const next = order[(order.indexOf(particleShape) + 1) % order.length];
+              setParticleShape(next);
+              lastEmptyTap = 0;
+            } else {
+              lastEmptyTap = now;
+            }
+          }
+        }
+      }
+
+      // 鼠标拖拽 + 滚轮缩放
+      el.addEventListener('mousedown', (e) => {
+        if (currentState !== STATE.PARTICLE) return;
+        onDown(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (currentState !== STATE.PARTICLE) return;
+        onMove(e.clientX, e.clientY);
+      });
+      window.addEventListener('mouseup', (e) => {
+        if (currentState !== STATE.PARTICLE) return;
+        onUp(e.clientX, e.clientY);
+      });
+      el.addEventListener('wheel', (e) => {
+        if (currentState !== STATE.PARTICLE) return;
+        e.preventDefault();
+        particleTargetZoom = Math.max(0.55, Math.min(1.65, particleTargetZoom * (e.deltaY > 0 ? 1.07 : 0.93)));
+      }, { passive: false });
+
+      // 移动端单指旋转 + 双指捏合缩放 + 单击照片开灯箱
+      el.addEventListener('touchstart', (e) => {
+        if (currentState !== STATE.PARTICLE) return;
+        if (e.touches.length === 2) {
+          isParticleDragging = false;
+          pinchStartDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          pinchStartZoom = particleTargetZoom;
+          return;
+        }
+        if (e.touches.length === 1) {
+          onDown(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      el.addEventListener('touchmove', (e) => {
+        if (currentState !== STATE.PARTICLE) return;
+        if (e.touches.length === 2 && pinchStartDist > 0) {
+          e.preventDefault();
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          particleTargetZoom = Math.max(0.55, Math.min(1.65, pinchStartZoom * (pinchStartDist / Math.max(10, dist))));
+          return;
+        }
+        if (e.touches.length === 1 && isParticleDragging) {
+          e.preventDefault();
+          onMove(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: false });
+
+      el.addEventListener('touchend', (e) => {
+        if (currentState !== STATE.PARTICLE) return;
+        if (e.touches.length < 2) pinchStartDist = 0;
+        if (e.changedTouches.length === 1 && isParticleDragging) {
+          onUp(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+        }
+      }, { passive: true });
+
+      // 形态切换按钮绑定
+      document.querySelectorAll('#particle-mode-bar .pm-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setParticleShape(btn.dataset.shape);
+        });
+      });
+    }
+
     // ================================================================
-    //  动画主循环
+    //  动画主循环（照片墙模式与后台时自动休眠 3D 渲染以省电流畅）
     // ================================================================
     function animate() {
-      rAF_main = requestAnimationFrame(animate); time += 0.01;
+      rAF_main = requestAnimationFrame(animate);
+      if (document.hidden || currentState === STATE.WALL) return;
+      time += 0.01;
 
       // 自适应帧率检测（每30帧采样一次）
       frameTimes.push(performance.now());
       if (frameTimes.length >= 30) {
         const elapsed = frameTimes[frameTimes.length - 1] - frameTimes[0];
         fpsAvg = 30000 / elapsed;
-        frameTimes = frameTimes.slice(-15); // 滑动窗口
-        // 如果帧率持续偏低，使用简化渲染模式
+        frameTimes = frameTimes.slice(-15);
         if (fpsAvg < 24) { bloomPass.strength = Math.min(bloomPass.strength, CONFIG.bloomStrength * 0.6); }
       }
 
@@ -2395,83 +2752,105 @@
         beat *= 0.9;
       }
 
-      // 非粒子模式下隐藏粒子背景（心形粒子/雪花/灰尘），仅保留环形画廊
+      const isParticleMode = (currentState === STATE.PARTICLE);
       if (mainGroup && window.snowSystem) {
-        const showParticles = (currentState === STATE.PARTICLE);
-        mainGroup.visible = showParticles;
-        window.snowSystem.visible = showParticles;
+        mainGroup.visible = isParticleMode;
+        window.snowSystem.visible = isParticleMode;
       }
       if (starFieldMat) {
-        starFieldMat.mat1.opacity = 0.5 + Math.sin(time * 1.5) * 0.15;
-        starFieldMat.mat3.opacity = 0.7 + Math.sin(time * 3.0) * 0.25;
+        starFieldMat.mat1.opacity = 0.45 + Math.sin(time * 1.5) * 0.14;
+        starFieldMat.mat3.opacity = 0.65 + Math.sin(time * 3.0) * 0.22;
       }
 
-      const easedBf = 1.0 - Math.pow(1.0 - blendFactor, 3.0);
+      // 仅在星云粒子模式下执行 3D 粒子矩阵、尾迹、雪花与视角计算
+      if (isParticleMode) {
+        const easedBf = 1.0 - Math.pow(1.0 - blendFactor, 3.0);
 
-      let heartPulse = 1.0;
-      if (blendFactor > 0.8) {
-        const pulsePeriod = (time * 3.5) % (Math.PI * 2);
-        let pulseCurve = Math.sin(pulsePeriod);
-        if (pulseCurve > 0) {
-          heartPulse = 1.0 + Math.pow(pulseCurve, 4.0) * 0.04 * blendFactor;
-        }
-      }
-      mainGroup.scale.setScalar(heartPulse * (1.0 + beat * 0.03));
-
-      updateMeshLogic(goldMesh, logicData.gold, easedBf);
-      updateMeshLogic(silverMesh, logicData.silver, easedBf);
-      updateMeshLogic(gemMesh, logicData.gem, easedBf);
-      updateMeshLogic(emeraldMesh, logicData.emerald, easedBf);
-      // ★ 更新流光粒子尾迹
-      if (trailSystem && blendFactor > 0.15) {
-        const trailPos = trailSystem.positions;
-        const goldTrail = logicData.goldTrail;
-        if (goldTrail && goldTrail.length > 0) {
-          for (let i = 0; i < Math.min(logicData.gold.length, CONFIG.goldCount); i++) {
-            const currentPos = logicData.gold[i].currentPos;
-            const trail = goldTrail[i];
-            for (let j = trail.length - 1; j > 0; j--) trail[j].copy(trail[j - 1]);
-            trail[0].copy(currentPos);
-            for (let j = 0; j < trail.length; j++) {
-              const idx = i * trail.length + j;
-              trailPos[idx * 3] = trail[j].x;
-              trailPos[idx * 3 + 1] = trail[j].y;
-              trailPos[idx * 3 + 2] = trail[j].z;
-            }
+        let heartPulse = 1.0;
+        if (particleShape === 'heart' && blendFactor > 0.8) {
+          const pulsePeriod = (time * 3.5) % (Math.PI * 2);
+          const pulseCurve = Math.sin(pulsePeriod);
+          if (pulseCurve > 0) {
+            heartPulse = 1.0 + Math.pow(pulseCurve, 4.0) * 0.035 * blendFactor;
           }
-          trailSystem.mesh.geometry.attributes.position.needsUpdate = true;
-          trailSystem.mesh.visible = true;
         }
-      } else if (trailSystem) {
-        trailSystem.mesh.visible = false;
-      }
-      updateDustLogic(easedBf);
-      updatePhotoLogic(easedBf);
+        mainGroup.scale.setScalar(heartPulse * (1.0 + beat * 0.025));
 
-      if (logicData.star) {
-        _v.copy(logicData.star.userData.scatterPos).lerp(logicData.star.userData.treePos, easedBf);
-        logicData.star.position.lerp(_v, 0.04);
-        logicData.star.rotation.y += 0.012 + beat * 0.01;
-      }
+        // 竖屏自适应相机距离 + 平滑捏合/滚轮缩放
+        particleZoomFactor = THREE.MathUtils.lerp(particleZoomFactor, particleTargetZoom, 0.1);
+        const vp = getViewportSize();
+        const aspect = vp.width / Math.max(1, vp.height);
+        const baseDist = aspect < 0.78
+          ? Math.min(170, CONFIG.camDistance / Math.max(0.6, aspect * 1.16))
+          : CONFIG.camDistance;
+        camera.position.z = THREE.MathUtils.lerp(camera.position.z, baseDist * particleZoomFactor, 0.1);
 
-      mainGroup.rotation.x = THREE.MathUtils.lerp(mainGroup.rotation.x, Math.sin(time * 0.3) * 0.15, 0.03);
-      mainGroup.rotation.z = THREE.MathUtils.lerp(mainGroup.rotation.z, Math.cos(time * 0.3) * 0.08, 0.03);
-      // blendFactor 低时（粒子散开）保持一定旋转，聚心后达到全速
-      const rotMultiplier = 0.35 + 0.65 * Math.min(1, blendFactor / 0.3);
-      mainGroup.rotation.y += rotationSpeed * rotMultiplier;
-      rotationSpeed = THREE.MathUtils.lerp(rotationSpeed, parseFloat(document.getElementById('rot-speed').value || 0.002), 0.03);
+        updateMeshLogic(goldMesh, logicData.gold, easedBf);
+        updateMeshLogic(silverMesh, logicData.silver, easedBf);
+        updateMeshLogic(gemMesh, logicData.gem, easedBf);
+        updateMeshLogic(emeraldMesh, logicData.emerald, easedBf);
 
-      if (window.snowSystem && fpsAvg > 20) { // 低于20fps时暂停雪花（不影响核心体验）
-        const p = window.snowSystem.geometry.attributes.position.array;
-        const snowFall = 0.12 - beat * 0.05;
-        for (let i = 1, n = p.length; i < n; i += 3) {
-          p[i] -= snowFall;
-          if (p[i] < -50) { p[i] = 150; p[i - 1] = (Math.random() - 0.5) * 400; p[i + 1] = (Math.random() - 0.5) * 400 - 200; }
+        if (trailSystem && blendFactor > 0.15) {
+          const trailPos = trailSystem.positions;
+          const goldTrail = logicData.goldTrail;
+          if (goldTrail && goldTrail.length > 0) {
+            for (let i = 0; i < Math.min(logicData.gold.length, CONFIG.goldCount); i++) {
+              const currentPos = logicData.gold[i].currentPos;
+              const trail = goldTrail[i];
+              for (let j = trail.length - 1; j > 0; j--) trail[j].copy(trail[j - 1]);
+              trail[0].copy(currentPos);
+              for (let j = 0; j < trail.length; j++) {
+                const idx = i * trail.length + j;
+                trailPos[idx * 3] = trail[j].x;
+                trailPos[idx * 3 + 1] = trail[j].y;
+                trailPos[idx * 3 + 2] = trail[j].z;
+              }
+            }
+            trailSystem.mesh.geometry.attributes.position.needsUpdate = true;
+            trailSystem.mesh.visible = true;
+          }
+        } else if (trailSystem) {
+          trailSystem.mesh.visible = false;
         }
-        window.snowSystem.geometry.attributes.position.needsUpdate = true;
+
+        updateDustLogic(easedBf);
+        updatePhotoLogic(easedBf);
+
+        if (logicData.star) {
+          const starTarget = particleShape === '2027' ? logicData.star.userData.pos2027 : logicData.star.userData.treePos;
+          _v.copy(logicData.star.userData.scatterPos).lerp(starTarget, easedBf);
+          logicData.star.position.lerp(_v, 0.05);
+          logicData.star.rotation.y += 0.012 + beat * 0.01;
+          logicData.star.visible = (particleShape !== '2027');
+        }
+
+        // 交互拖拽惯性 + 自动缓转融合
+        if (!isParticleDragging) {
+          particleYaw += particleVelYaw;
+          particlePitch = Math.max(-0.85, Math.min(0.85, particlePitch + particleVelPitch));
+          particleVelYaw *= 0.93;
+          particleVelPitch *= 0.92;
+          const rotMultiplier = particleShape === '2027' ? 0.32 : (0.35 + 0.65 * Math.min(1, blendFactor / 0.3));
+          particleYaw += rotationSpeed * rotMultiplier;
+          particlePitch = THREE.MathUtils.lerp(particlePitch, Math.sin(time * 0.3) * 0.1, 0.015);
+        }
+        rotationSpeed = THREE.MathUtils.lerp(rotationSpeed, parseFloat(document.getElementById('rot-speed').value || 0.002), 0.03);
+        mainGroup.rotation.y = THREE.MathUtils.lerp(mainGroup.rotation.y, particleYaw, 0.14);
+        mainGroup.rotation.x = THREE.MathUtils.lerp(mainGroup.rotation.x, particlePitch, 0.14);
+        mainGroup.rotation.z = THREE.MathUtils.lerp(mainGroup.rotation.z, Math.cos(time * 0.3) * 0.04, 0.03);
+
+        if (window.snowSystem && fpsAvg > 20) {
+          const p = window.snowSystem.geometry.attributes.position.array;
+          const snowFall = 0.1 - beat * 0.04;
+          for (let i = 1, n = p.length; i < n; i += 3) {
+            p[i] -= snowFall;
+            if (p[i] < -50) { p[i] = 150; p[i - 1] = (Math.random() - 0.5) * 400; p[i + 1] = (Math.random() - 0.5) * 400 - 200; }
+          }
+          window.snowSystem.geometry.attributes.position.needsUpdate = true;
+        }
       }
 
-      // ★ 环形画廊漂浮粒子 — 极轻微漂浮
+      // ★ 环形画廊漂浮粒子
       if (ringParticlesSys) {
         if (currentState === STATE.RING) {
           const sys = ringParticlesSys;
@@ -2499,31 +2878,22 @@
       if (currentState === STATE.RING) {
         const stage = document.getElementById('ring-stage');
         if (stage) {
-          // Slow, steady rotation — museum-pace
           ringCurrentAngle += 0.0018 + beat * 0.0012;
-          // Gentle breathing — tilt + radius pulse
           const breatheX = Math.sin(time * 0.35) * 1.8;
-          const baseTiltX = 12 + breatheX; // 10°~14°
-          const breatheScale = 1 + Math.sin(time * 0.28) * 0.015; // ~0.985~1.015
-          // Only animate the parent — zero per-card transform writes
+          const baseTiltX = 12 + breatheX;
+          const breatheScale = 1 + Math.sin(time * 0.28) * 0.015;
           stage.style.transform = `rotateX(${baseTiltX}deg) rotateY(${ringCurrentAngle}rad) scale(${breatheScale.toFixed(3)})`;
-          // Depth-of-field: mark front-facing cards for glow/caption
           const cards = stage.querySelectorAll('.ring-card');
           const count = cards.length;
           for (let i = 0; i < count; i++) {
             const card = cards[i];
             const angle = (Math.PI * 2 / count) * i + ringCurrentAngle;
-            // angle modulo 2π, check if facing camera
-            const facing = (Math.cos(angle) < -0.65); // roughly facing us
-            if (facing) {
-              card.classList.add('is-front');
-            } else {
-              card.classList.remove('is-front');
-            }
-            // Subtle depth-of-field via filter
-            const proximity = (Math.cos(angle) + 1) / 2; // 0(far) → 1(near)
-            const blur = (1 - proximity) * 0.8; // max 0.8px blur at back
-            const bright = 0.65 + proximity * 0.35; // 0.65 → 1.0
+            const facing = (Math.cos(angle) < -0.65);
+            if (facing) card.classList.add('is-front');
+            else card.classList.remove('is-front');
+            const proximity = (Math.cos(angle) + 1) / 2;
+            const blur = (1 - proximity) * 0.8;
+            const bright = 0.65 + proximity * 0.35;
             card.style.filter = `blur(${blur.toFixed(2)}px) brightness(${bright.toFixed(2)})`;
           }
         }
@@ -2536,10 +2906,12 @@
       const sinTime = time * 2;
       const len = dataArray.length;
       const yWobble = bf < 0.9 ? 0.01 * (1 - bf) : 0;
-      const lerpRate = 0.06;
+      const lerpRate = 0.075;
+      const use2027 = (particleShape === '2027');
       for (let i = 0; i < len; i++) {
         const item = dataArray[i];
-        _v.copy(item.scatterPos).lerp(item.treePos, bf);
+        const formedTarget = use2027 ? item.pos2027 : item.treePos;
+        _v.copy(item.scatterPos).lerp(formedTarget, bf);
         if (yWobble > 0.001) item.currentPos.y += Math.sin(sinTime + i * 0.1) * yWobble;
         item.currentPos.lerp(_v, lerpRate);
         item.rotation.x += item.rotSpeed.x; item.rotation.y += item.rotSpeed.y;
@@ -2554,11 +2926,12 @@
       const positions = dustSystem.geometry.attributes.position.array;
       const len = logicData.dust.length;
       const dustTime = time;
-      const moveScale = bf * 0.25;
+      const moveScale = bf * 0.18;
       const spreadScale = bf;
+      const use2027 = (particleShape === '2027');
       for (let i = 0; i < len; i++) {
         const item = logicData.dust[i];
-        if (bf > 0.1) {
+        if (!use2027 && bf > 0.1) {
           item.currentPos.y += item.velocity * moveScale;
           item.currentPos.x += Math.sin(dustTime + i * 0.1) * 0.03 * spreadScale;
           if (item.currentPos.y > 22) {
@@ -2566,8 +2939,9 @@
             item.currentPos.copy(resetPos); item.currentPos.y = -15;
           }
         }
-        _v.copy(item.scatterPos).lerp(item.treePos, bf);
-        item.currentPos.lerp(_v, 0.04);
+        const formedTarget = use2027 ? item.pos2027 : item.treePos;
+        _v.copy(item.scatterPos).lerp(formedTarget, bf);
+        item.currentPos.lerp(_v, use2027 ? 0.075 : 0.045);
         const i3 = i * 3;
         positions[i3] = item.currentPos.x; positions[i3 + 1] = item.currentPos.y; positions[i3 + 2] = item.currentPos.z;
       }
@@ -2578,15 +2952,16 @@
       const len = photoMeshes.length;
       if (!len) return;
       const photoTime = time;
-      const yOffsetScale = (1 - bf) * 0.02;
-      const targetBase = 2.0, targetRange = 1.5;
+      const use2027 = (particleShape === '2027');
+      const countFactor = Math.max(0.72, Math.min(1.18, 1.35 / Math.sqrt(Math.max(12, len) / 14)));
+      const targetScale = (1.28 + 0.42 * (1 - bf)) * countFactor;
       for (let i = 0; i < len; i++) {
         const mesh = photoMeshes[i];
-        _v.copy(mesh.userData.scatterPos).lerp(mesh.userData.treePos, bf);
-        if (yOffsetScale > 0.001) mesh.position.y += Math.sin(photoTime + i) * yOffsetScale;
+        const formedTarget = use2027 ? mesh.userData.pos2027 : mesh.userData.treePos;
+        _v.copy(mesh.userData.scatterPos).lerp(formedTarget, bf);
+        _v.y += Math.sin(photoTime * 1.1 + i * 0.8) * 0.55;
+        mesh.position.lerp(_v, 0.075);
         mesh.lookAt(camera.position);
-        mesh.position.lerp(_v, 0.08);
-        const targetScale = targetBase + targetRange * (1 - bf);
         mesh.scale.setScalar(THREE.MathUtils.lerp(mesh.scale.x, targetScale, 0.08));
       }
     }
@@ -2604,20 +2979,32 @@
       const ringScene = document.getElementById('ring-scene');
       const quickWallBtn = document.getElementById('quick-wall-btn');
       const burstBtn = document.getElementById('ny-burst-btn');
+      const particleBar = document.getElementById('particle-mode-bar');
+      const particleHint = document.getElementById('particle-hint');
       wrapper.classList.remove('show-zoom', 'show-wall', 'show-ring');
       if (currentState === STATE.WALL) {
         ringScene.style.display = 'none';
         if (quickWallBtn) quickWallBtn.style.display = 'none';
         if (burstBtn) burstBtn.style.display = 'none';
+        if (particleBar) particleBar.classList.remove('is-visible');
+        if (particleHint) particleHint.classList.remove('is-visible');
       } else if (currentState === STATE.RING) {
         wrapper.classList.add('show-ring');
         ringScene.style.display = 'block';
         if (quickWallBtn) quickWallBtn.style.display = '';
         if (burstBtn) burstBtn.style.display = '';
+        if (particleBar) particleBar.classList.remove('is-visible');
+        if (particleHint) particleHint.classList.remove('is-visible');
       } else {
         ringScene.style.display = 'none';
         if (quickWallBtn) quickWallBtn.style.display = '';
         if (burstBtn) burstBtn.style.display = '';
+        if (particleBar) particleBar.classList.add('is-visible');
+        if (particleHint) {
+          particleHint.classList.add('is-visible');
+          clearTimeout(window._pHintTimer);
+          window._pHintTimer = setTimeout(() => particleHint.classList.remove('is-visible'), 4200);
+        }
       }
     }
 
@@ -3442,11 +3829,29 @@
       audioEl.addEventListener('ended', () => syncMusicUI(false));
       audioEl.addEventListener('error', (err) => console.warn('Audio load error:', err));
 
+      // 离开网页 / 切后台 / 锁屏 / 关标签页立即停止音乐
+      function stopMusicOnLeave() {
+        saveBgmState();
+        if (audioEl && !audioEl.paused) {
+          try { audioEl.pause(); } catch (e) { }
+        }
+        if (audioCtx && audioCtx.state === 'running') {
+          try { audioCtx.suspend(); } catch (e) { }
+        }
+        syncMusicUI(false);
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopMusicOnLeave();
+      });
+      document.addEventListener('freeze', stopMusicOnLeave);
+      window.addEventListener('pagehide', stopMusicOnLeave);
+      window.addEventListener('beforeunload', stopMusicOnLeave);
+
       // 微信内置浏览器自动播放支持
       document.addEventListener('WeixinJSBridgeReady', () => {
-        if (!userPausedMusic) playMusicSync();
+        if (!userPausedMusic && !document.hidden) playMusicSync();
       }, false);
-      window.addEventListener('pagehide', saveBgmState);
       syncMusicUI(false);
     }
 
@@ -3794,6 +4199,11 @@
       document.getElementById('blend-factor').addEventListener('input', (e) => {
         blendFactor = parseInt(e.target.value) / 100;
         document.getElementById('val-blend').textContent = e.target.value;
+        if (blendFactor < 0.05) particleShape = 'scatter';
+        else if (particleShape === 'scatter') particleShape = 'heart';
+        document.querySelectorAll('#particle-mode-bar .pm-btn').forEach((btn) => {
+          btn.classList.toggle('is-active', btn.dataset.shape === particleShape);
+        });
       });
 
       document.getElementById('rot-speed').addEventListener('input', (e) => {
@@ -3868,40 +4278,16 @@
 
 
 
-      // ★ 自动加载 photos/ 目录下的所有照片
+      // ★ 自动加载 photos/ 目录下的所有照片（已移除未使用的离屏像素采样）
       async function autoLoadPhotos() {
-        // 再逐张异步加载纹理（用于 3D 粒子场景，不影响照片墙）
         for (const path of PRELOAD_PHOTOS) {
           try {
-            // 用 Blob URL 加载纹理，彻底避开 file:// CORS 污染
             const tex = await loadPhotoTexture(path);
             if (!tex) continue;
-            // 从纹理的 Image 获取原始尺寸
             const img = tex.image;
             let w = 4.8, h = 4.8;
             if (img.width > img.height) h = 4.8 * (img.height / img.width); else w = 4.8 * (img.width / img.height);
-            addPhotoMeshFromTex(tex, w, h);
-            // 粒子采样（可选）
-            try {
-              if (img.width && img.height) {
-                const sw = 48, sh = 36;
-                const sampler = document.createElement('canvas');
-                sampler.width = sw; sampler.height = sh;
-                const sctx = sampler.getContext('2d');
-                sctx.drawImage(img, 0, 0, sw, sh);
-                const data = sctx.getImageData(0, 0, sw, sh).data;
-                const particles = [];
-                for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
-                  const idx = (y * sw + x) * 4;
-                  if (data[idx + 3] > 30) particles.push({ nx: x / sw, ny: y / sh, r: data[idx] / 255, g: data[idx + 1] / 255, b: data[idx + 2] / 255 });
-                }
-                photoParticleCache.push(particles);
-              } else {
-                photoParticleCache.push([]);
-              }
-            } catch (e) {
-              photoParticleCache.push([]);
-            }
+            addPhotoMeshFromTex(tex, w, h, { url: path });
             await new Promise(r => setTimeout(r, 0));
           } catch (err) {
             console.warn('Failed to load photo:', path, err);
@@ -3982,13 +4368,14 @@
           let w = 4.8, h = 4.8;
           if (img.width > img.height) h = 4.8 * (img.height / img.width);
           else w = 4.8 * (img.width / img.height);
-          const mesh = addPhotoMeshFromTex(tex, w, h);
+          const mesh = addPhotoMeshFromTex(tex, w, h, { url, uploadId: rec.id });
           mesh.userData.uploadId = rec.id;
         }
       } catch (e) { console.warn('Cloud photo texture load warning:', e); }
     }
 
     function disposeUploadedPhotoMesh(uploadId) {
+      let removed = false;
       for (let i = photoMeshes.length - 1; i >= 0; i--) {
         const mesh = photoMeshes[i];
         if (mesh.userData && mesh.userData.uploadId === uploadId) {
@@ -3999,8 +4386,10 @@
             mesh.material.dispose();
           }
           photoMeshes.splice(i, 1);
+          removed = true;
         }
       }
+      if (removed) relayoutPhotoMeshes();
     }
 
     function unmountCloudPhotoRecord(id) {
