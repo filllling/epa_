@@ -541,6 +541,7 @@
     }
 
     .upload-field input[type="text"],
+    .upload-field input[type="password"],
     .upload-field textarea {
       width: 100%;
       padding: 8px 10px;
@@ -556,8 +557,25 @@
     }
 
     .upload-field input[type="text"]:focus,
+    .upload-field input[type="password"]:focus,
     .upload-field textarea:focus {
       border-color: rgba(240, 198, 142, 0.6);
+    }
+
+    .upload-error {
+      margin-top: 10px;
+      padding: 7px 10px;
+      border-radius: 3px;
+      background: rgba(200, 56, 56, 0.14);
+      border: 1px solid rgba(235, 100, 100, 0.35);
+      color: #f4a4a4;
+      font-size: 12px;
+      line-height: 1.45;
+      display: none;
+    }
+
+    .upload-error.show {
+      display: block;
     }
 
     .upload-note {
@@ -1490,6 +1508,7 @@
       }
 
       .upload-field input[type="text"],
+      .upload-field input[type="password"],
       .upload-field textarea {
         font-size: 16px;
       }
@@ -1648,10 +1667,10 @@
       </div>
     </div>
     <div class="ctrl-section">
-      <h3>照片管理</h3>
+      <h3>云端共享相册</h3>
       <div class="ctrl-group ctrl-row">
         <button id="btn-open-upload" class="ctrl-btn">上传照片</button>
-        <button id="btn-clear-uploads" class="ctrl-btn" style="display:none;">清空上传</button>
+        <button id="btn-refresh-cloud" class="ctrl-btn">刷新云端</button>
       </div>
       <div id="upload-count-hint" class="upload-count-hint" style="display:none;"></div>
     </div>
@@ -1671,15 +1690,19 @@
   <div id="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
     <div class="upload-dialog">
       <div class="upload-head">
-        <h3 id="upload-modal-title">上传照片</h3>
+        <h3 id="upload-modal-title">上传到共享相册</h3>
         <button id="upload-close-btn" class="upload-close" type="button" aria-label="关闭">×</button>
       </div>
       <input type="file" id="upload-file-input" accept="image/*" multiple hidden />
       <div id="upload-dropzone" class="upload-dropzone" role="button" tabindex="0">
         <div class="upload-drop-title">选择照片（支持多选）</div>
-        <div class="upload-drop-sub">支持 JPG / PNG / WebP / HEIC，自动压缩适配手机与 3D 场景</div>
+        <div class="upload-drop-sub">自动压缩上传到云端，所有打开相册的朋友实时可见</div>
       </div>
       <div id="upload-preview-list" class="upload-preview-list"></div>
+      <div class="upload-field">
+        <label for="upload-passcode-input">上传暗号（首次填写后本机自动记住）</label>
+        <input type="password" id="upload-passcode-input" maxlength="32" autocomplete="off" placeholder="请输入内部暗号" />
+      </div>
       <div class="upload-field">
         <label for="upload-meta-input">卡片标题（选填）</label>
         <input type="text" id="upload-meta-input" maxlength="40" placeholder="例如：2027 元旦合影（留空默认用日期或文件名）" />
@@ -1688,10 +1711,11 @@
         <label for="upload-story-input">记忆文案（选填）</label>
         <textarea id="upload-story-input" rows="2" maxlength="200" placeholder="写一句关于这张照片的故事…"></textarea>
       </div>
-      <div class="upload-note">照片保存在当前设备的本地浏览器（IndexedDB），刷新页面不会丢失。</div>
+      <div id="upload-error" class="upload-error" role="alert"></div>
+      <div class="upload-note">上传成功后自动同步给所有朋友；本地也可运行脚本随时把云端照片拉回项目仓库。</div>
       <div class="upload-actions">
         <button id="upload-cancel-btn" class="ctrl-btn" type="button">取消</button>
-        <button id="upload-confirm-btn" class="ctrl-btn btn-primary" type="button" disabled>加入相册</button>
+        <button id="upload-confirm-btn" class="ctrl-btn btn-primary" type="button" disabled>上传到云端</button>
       </div>
     </div>
   </div>
@@ -1848,10 +1872,11 @@
     let resizeNYCanvas = () => {};
     let lastRingLayoutKey = '';
 
-    // ★ 用户上传照片状态（本地 IndexedDB 持久化）
-    const UPLOAD_DB_NAME = 'epa-memorize-uploads';
-    const UPLOAD_STORE_NAME = 'photos';
-    let uploadedRecords = [];
+    // ★ Supabase 云端共享相册配置（仅包含公开 URL 与 Publishable Key，暗号校验在服务端完成）
+    const SUPABASE_URL = 'https://cwqqeivdratgbhkuawmn.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hL1Zysi4wGXbqnX-4ThsxQ_uPpuPHtx';
+    const PASSCODE_STORAGE_KEY = 'epa-upload-passcode';
+    let cloudPhotos = [];
     let pendingUploadFiles = [];
     let pendingPreviewUrls = [];
 
@@ -1884,8 +1909,8 @@
       renderRingView();
       updateHTMLOverlay();
       animate();
-      // 恢复本地已上传的照片（IndexedDB）
-      restoreUploadedPhotos();
+      // 拉取云端共享照片（Supabase）
+      loadCloudPhotos();
       // 尝试自动播放（若从入口页衔接或桌面允许自动播放则直接出声）
       attemptAutoPlay();
       // 移动端/iOS Safari：必须在首次用户交互内同步解锁并调用 play()
@@ -2235,6 +2260,7 @@
     async function loadPhotoTexture(path) {
       const img = await new Promise((resolve, reject) => {
         const i = new Image();
+        if (/^https?:\/\//i.test(path)) i.crossOrigin = 'anonymous';
         i.onload = () => resolve(i);
         i.onerror = () => reject(new Error('Failed to load: ' + path));
         i.src = path;
@@ -2862,7 +2888,8 @@
       if (delBtn && data.uploadId) {
         delBtn.addEventListener('click', async (ev) => {
           ev.stopPropagation();
-          await deleteUploadedPhoto(data.uploadId);
+          const removed = await deleteCloudPhoto(data.uploadId);
+          if (!removed) return;
           dcFullscreenOpen = false;
           dcPage.classList.remove('is-focusing');
           if (dcVignette) dcVignette.style.opacity = '0';
@@ -3813,79 +3840,8 @@
       }
       autoLoadPhotos();    }
 
-    // === 用户上传照片系统（本地压缩 + IndexedDB 持久化 + 三场景实时同步） ===
-    function openUploadDB() {
-      return new Promise((resolve, reject) => {
-        if (!('indexedDB' in window)) { reject(new Error('IndexedDB unavailable')); return; }
-        const req = indexedDB.open(UPLOAD_DB_NAME, 1);
-        req.onupgradeneeded = (ev) => {
-          const db = ev.target.result;
-          if (!db.objectStoreNames.contains(UPLOAD_STORE_NAME)) {
-            db.createObjectStore(UPLOAD_STORE_NAME, { keyPath: 'id' });
-          }
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    async function saveUploadedRecordToDB(record) {
-      try {
-        const db = await openUploadDB();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(UPLOAD_STORE_NAME, 'readwrite');
-          tx.objectStore(UPLOAD_STORE_NAME).put(record);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        });
-        db.close();
-      } catch (e) { console.warn('IndexedDB save skipped:', e); }
-    }
-
-    async function loadAllUploadedRecordsFromDB() {
-      try {
-        const db = await openUploadDB();
-        const rows = await new Promise((resolve, reject) => {
-          const tx = db.transaction(UPLOAD_STORE_NAME, 'readonly');
-          const req = tx.objectStore(UPLOAD_STORE_NAME).getAll();
-          req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => reject(req.error);
-        });
-        db.close();
-        return rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-      } catch (e) {
-        console.warn('IndexedDB load skipped:', e);
-        return [];
-      }
-    }
-
-    async function removeUploadedRecordFromDB(id) {
-      try {
-        const db = await openUploadDB();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(UPLOAD_STORE_NAME, 'readwrite');
-          tx.objectStore(UPLOAD_STORE_NAME).delete(id);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        });
-        db.close();
-      } catch (e) { console.warn('IndexedDB delete skipped:', e); }
-    }
-
-    async function clearAllUploadedRecordsFromDB() {
-      try {
-        const db = await openUploadDB();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(UPLOAD_STORE_NAME, 'readwrite');
-          tx.objectStore(UPLOAD_STORE_NAME).clear();
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        });
-        db.close();
-      } catch (e) { console.warn('IndexedDB clear skipped:', e); }
-    }
-
-    async function compressImageFile(file, maxEdge = 1440, quality = 0.86) {
+    // === Supabase 云端共享照片系统（全员实时同步 + 暗号保护 + 三场景联动） ===
+    async function compressImageFile(file, maxEdge = 1600, quality = 0.86) {
       try {
         const objectUrl = URL.createObjectURL(file);
         const img = await new Promise((resolve, reject) => {
@@ -3916,36 +3872,36 @@
     }
 
     function syncUploadCountUI() {
-      const clearBtn = document.getElementById('btn-clear-uploads');
       const hint = document.getElementById('upload-count-hint');
-      const count = uploadedRecords.length;
-      if (clearBtn) clearBtn.style.display = count > 0 ? '' : 'none';
+      const count = cloudPhotos.length;
       if (hint) {
-        hint.style.display = count > 0 ? 'block' : 'none';
-        hint.textContent = `本地已上传 ${count} 张照片`;
+        hint.style.display = 'block';
+        hint.textContent = count > 0 ? `云端共享照片 ${count} 张` : '云端暂无新增照片';
       }
     }
 
-    async function mountUploadedPhotoRecord(rec, refreshViews = true) {
-      const url = URL.createObjectURL(rec.blob);
-      const entry = { ...rec, url };
-      uploadedRecords.push(entry);
+    function refreshAllGalleryViews() {
+      renderRingView();
+      if (dcPage) {
+        buildPhotoCards();
+        if (currentState === STATE.WALL) {
+          dcBreathTweens.forEach(t => t.play(0));
+          fitWallToScreen();
+        }
+      }
+    }
+
+    async function mountCloudPhotoRecord(rec, refreshViews = true) {
+      if (!rec || !rec.id || !rec.public_url) return;
+      if (cloudPhotos.some(p => p.id === rec.id)) return;
+      const url = rec.public_url;
+      cloudPhotos.push(rec);
       CARD_INFO[url] = { meta: rec.meta, story: rec.story, uploadId: rec.id };
       PHOTO_ORIGINALS[url] = url;
       photoUrls.push(url);
 
-      if (refreshViews) {
-        renderRingView();
-        if (dcPage) {
-          buildPhotoCards();
-          if (currentState === STATE.WALL) {
-            dcBreathTweens.forEach(t => t.play(0));
-            fitWallToScreen();
-          }
-        }
-      }
+      if (refreshViews) refreshAllGalleryViews();
 
-      // 异步加入 3D 星云粒子场景
       try {
         const tex = await loadPhotoTexture(url);
         if (tex) {
@@ -3956,7 +3912,7 @@
           const mesh = addPhotoMeshFromTex(tex, w, h);
           mesh.userData.uploadId = rec.id;
         }
-      } catch (e) { console.warn('Uploaded photo texture error:', e); }
+      } catch (e) { console.warn('Cloud photo texture load warning:', e); }
     }
 
     function disposeUploadedPhotoMesh(uploadId) {
@@ -3974,82 +3930,121 @@
       }
     }
 
-    async function deleteUploadedPhoto(uploadId) {
-      const idx = uploadedRecords.findIndex(r => r.id === uploadId);
+    function unmountCloudPhotoRecord(id) {
+      const idx = cloudPhotos.findIndex(r => r.id === id);
       if (idx === -1) return;
-      const rec = uploadedRecords[idx];
-      uploadedRecords.splice(idx, 1);
-      const urlIdx = photoUrls.indexOf(rec.url);
+      const rec = cloudPhotos[idx];
+      cloudPhotos.splice(idx, 1);
+      const urlIdx = photoUrls.indexOf(rec.public_url);
       if (urlIdx !== -1) photoUrls.splice(urlIdx, 1);
-      delete CARD_INFO[rec.url];
-      delete PHOTO_ORIGINALS[rec.url];
-      disposeUploadedPhotoMesh(uploadId);
-      if (rec.url && rec.url.startsWith('blob:')) URL.revokeObjectURL(rec.url);
-      await removeUploadedRecordFromDB(uploadId);
-      syncUploadCountUI();
-      renderRingView();
-      if (dcPage) {
-        buildPhotoCards();
-        if (currentState === STATE.WALL) {
-          dcBreathTweens.forEach(t => t.play(0));
-          fitWallToScreen();
+      delete CARD_INFO[rec.public_url];
+      delete PHOTO_ORIGINALS[rec.public_url];
+      disposeUploadedPhotoMesh(id);
+    }
+
+    async function loadCloudPhotos() {
+      try {
+        const res = await fetch(
+          `${SUPABASE_URL}/rest/v1/photos?select=id,storage_path,public_url,meta,story,created_at&order=created_at.asc`,
+          { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } }
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rows = await res.json();
+        const remoteIds = new Set(rows.map(r => r.id));
+
+        // 清理已被其他朋友在云端删除的照片
+        let changed = false;
+        for (const existing of [...cloudPhotos]) {
+          if (!remoteIds.has(existing.id)) {
+            unmountCloudPhotoRecord(existing.id);
+            changed = true;
+          }
         }
+        // 挂载云端新照片
+        for (const rec of rows) {
+          if (!cloudPhotos.some(p => p.id === rec.id)) {
+            await mountCloudPhotoRecord(rec, false);
+            changed = true;
+          }
+        }
+        syncUploadCountUI();
+        if (changed) refreshAllGalleryViews();
+      } catch (e) {
+        console.warn('Load cloud photos failed:', e);
+        syncUploadCountUI();
       }
     }
 
-    async function clearAllUploadedPhotos() {
-      const toRemove = [...uploadedRecords];
-      uploadedRecords = [];
-      for (const rec of toRemove) {
-        const urlIdx = photoUrls.indexOf(rec.url);
-        if (urlIdx !== -1) photoUrls.splice(urlIdx, 1);
-        delete CARD_INFO[rec.url];
-        delete PHOTO_ORIGINALS[rec.url];
-        disposeUploadedPhotoMesh(rec.id);
-        if (rec.url && rec.url.startsWith('blob:')) URL.revokeObjectURL(rec.url);
+    async function deleteCloudPhoto(cloudId) {
+      if (!window.confirm('确定从云端共享相册删除这张照片吗？删除后所有人都会同步移除。')) return false;
+      let passcode = '';
+      try { passcode = localStorage.getItem(PASSCODE_STORAGE_KEY) || ''; } catch (e) { }
+      if (!passcode) {
+        passcode = (window.prompt('请输入内部暗号以确认删除：') || '').trim();
+        if (!passcode) return false;
       }
-      await clearAllUploadedRecordsFromDB();
-      syncUploadCountUI();
-      renderRingView();
-      if (dcPage) {
-        buildPhotoCards();
-        if (currentState === STATE.WALL) {
-          dcBreathTweens.forEach(t => t.play(0));
-          fitWallToScreen();
-        }
-      }
-    }
 
-    async function restoreUploadedPhotos() {
-      const rows = await loadAllUploadedRecordsFromDB();
-      if (!rows.length) { syncUploadCountUI(); return; }
-      for (const rec of rows) {
-        if (rec && rec.blob) await mountUploadedPhotoRecord(rec, false);
-      }
-      syncUploadCountUI();
-      renderRingView();
-      if (dcPage) {
-        buildPhotoCards();
-        if (currentState === STATE.WALL) {
-          dcBreathTweens.forEach(t => t.play(0));
-          fitWallToScreen();
+      const sendDelete = async (code) => {
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/photo-upload`, {
+          method: 'DELETE',
+          headers: {
+            apikey: SUPABASE_PUBLISHABLE_KEY,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ id: cloudId, passcode: code })
+        });
+        const body = await res.json().catch(() => ({}));
+        return { status: res.status, ok: res.ok, body };
+      };
+
+      let result = await sendDelete(passcode);
+      if (result.status === 401) {
+        try { localStorage.removeItem(PASSCODE_STORAGE_KEY); } catch (e) { }
+        const retryCode = (window.prompt('暗号不正确，请重新输入内部暗号：') || '').trim();
+        if (!retryCode) return false;
+        result = await sendDelete(retryCode);
+        if (result.ok) {
+          try { localStorage.setItem(PASSCODE_STORAGE_KEY, retryCode); } catch (e) { }
         }
       }
+
+      if (!result.ok) {
+        window.alert(result.body?.error || '删除失败，请稍后重试');
+        return false;
+      }
+
+      unmountCloudPhotoRecord(cloudId);
+      syncUploadCountUI();
+      refreshAllGalleryViews();
+      return true;
     }
 
     function setupPhotoUploader() {
       const modal = document.getElementById('upload-modal');
       const openCornerBtn = document.getElementById('upload-btn');
       const openPanelBtn = document.getElementById('btn-open-upload');
-      const clearBtn = document.getElementById('btn-clear-uploads');
+      const refreshCloudBtn = document.getElementById('btn-refresh-cloud');
       const closeBtn = document.getElementById('upload-close-btn');
       const cancelBtn = document.getElementById('upload-cancel-btn');
       const confirmBtn = document.getElementById('upload-confirm-btn');
       const fileInput = document.getElementById('upload-file-input');
       const dropzone = document.getElementById('upload-dropzone');
       const previewList = document.getElementById('upload-preview-list');
+      const passcodeInput = document.getElementById('upload-passcode-input');
       const metaInput = document.getElementById('upload-meta-input');
       const storyInput = document.getElementById('upload-story-input');
+      const errorBox = document.getElementById('upload-error');
+
+      function showError(msg) {
+        if (!errorBox) return;
+        if (!msg) {
+          errorBox.textContent = '';
+          errorBox.classList.remove('show');
+        } else {
+          errorBox.textContent = msg;
+          errorBox.classList.add('show');
+        }
+      }
 
       function clearPendingFiles() {
         pendingPreviewUrls.forEach(u => URL.revokeObjectURL(u));
@@ -4058,7 +4053,8 @@
         previewList.innerHTML = '';
         fileInput.value = '';
         confirmBtn.disabled = true;
-        confirmBtn.textContent = '加入相册';
+        confirmBtn.textContent = '上传到云端';
+        showError('');
       }
 
       function renderPendingPreviews() {
@@ -4087,12 +4083,13 @@
           previewList.appendChild(item);
         });
         confirmBtn.disabled = pendingUploadFiles.length === 0;
-        confirmBtn.textContent = pendingUploadFiles.length > 0 ? `加入相册 (${pendingUploadFiles.length})` : '加入相册';
+        confirmBtn.textContent = pendingUploadFiles.length > 0 ? `上传到云端 (${pendingUploadFiles.length})` : '上传到云端';
       }
 
       function addFiles(fileList) {
         const imgs = Array.from(fileList || []).filter(f => f && (f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name)));
         if (!imgs.length) return;
+        showError('');
         pendingUploadFiles.push(...imgs);
         renderPendingPreviews();
       }
@@ -4100,6 +4097,11 @@
       function openModal(e) {
         if (e) e.stopPropagation();
         document.getElementById('ui-panel').classList.add('hidden');
+        try {
+          const saved = localStorage.getItem(PASSCODE_STORAGE_KEY);
+          if (saved && !passcodeInput.value) passcodeInput.value = saved;
+        } catch (err) { }
+        showError('');
         modal.classList.add('open');
       }
 
@@ -4113,6 +4115,16 @@
 
       openCornerBtn.addEventListener('click', openModal);
       openPanelBtn.addEventListener('click', openModal);
+      if (refreshCloudBtn) {
+        refreshCloudBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          refreshCloudBtn.disabled = true;
+          refreshCloudBtn.textContent = '同步中…';
+          await loadCloudPhotos();
+          refreshCloudBtn.disabled = false;
+          refreshCloudBtn.textContent = '刷新云端';
+        });
+      }
       closeBtn.addEventListener('click', closeModal);
       cancelBtn.addEventListener('click', closeModal);
       modal.addEventListener('click', (e) => {
@@ -4147,51 +4159,72 @@
       confirmBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (!pendingUploadFiles.length) return;
+        const passcode = passcodeInput.value.trim();
+        if (!passcode) {
+          showError('请先填写内部上传暗号');
+          passcodeInput.focus();
+          return;
+        }
+
+        showError('');
         confirmBtn.disabled = true;
-        confirmBtn.textContent = '处理中…';
         const customMeta = metaInput.value.trim();
         const customStory = storyInput.value.trim();
         const now = new Date();
         const defaultDate = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()}`;
         const filesToProcess = [...pendingUploadFiles];
+        let uploadedCount = 0;
 
-        for (let i = 0; i < filesToProcess.length; i++) {
-          const f = filesToProcess[i];
-          const blob = await compressImageFile(f);
-          const baseName = f.name.replace(/\.[^.]+$/, '').slice(0, 24);
-          const meta = customMeta
-            ? (filesToProcess.length > 1 ? `${customMeta} · ${i + 1}` : customMeta)
-            : (baseName ? `${defaultDate} ${baseName}` : `${defaultDate} 新记忆`);
-          const story = customStory || '定格此刻的新记忆。';
-          const rec = {
-            id: `up-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`,
-            meta,
-            story,
-            blob,
-            createdAt: Date.now() + i
-          };
-          await saveUploadedRecordToDB(rec);
-          await mountUploadedPhotoRecord(rec, false);
-        }
+        try {
+          for (let i = 0; i < filesToProcess.length; i++) {
+            confirmBtn.textContent = `上传中 ${i + 1}/${filesToProcess.length}…`;
+            const f = filesToProcess[i];
+            const blob = await compressImageFile(f);
+            const baseName = f.name.replace(/\.[^.]+$/, '').slice(0, 24);
+            const meta = customMeta
+              ? (filesToProcess.length > 1 ? `${customMeta} · ${i + 1}` : customMeta)
+              : (baseName ? `${defaultDate} ${baseName}` : `${defaultDate} 新记忆`);
+            const story = customStory || '定格此刻的新记忆。';
 
-        syncUploadCountUI();
-        renderRingView();
-        if (dcPage) {
-          buildPhotoCards();
-          if (currentState === STATE.WALL) {
-            dcBreathTweens.forEach(t => t.play(0));
-            fitWallToScreen();
+            const fd = new FormData();
+            fd.append('passcode', passcode);
+            fd.append('meta', meta);
+            fd.append('story', story);
+            const uploadFileName = (f.name.replace(/\.[^.]+$/, '') || 'photo') + '.jpg';
+            fd.append('file', blob, uploadFileName);
+
+            const res = await fetch(`${SUPABASE_URL}/functions/v1/photo-upload`, {
+              method: 'POST',
+              headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+              body: fd
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              if (res.status === 401) {
+                try { localStorage.removeItem(PASSCODE_STORAGE_KEY); } catch (err) { }
+              }
+              throw new Error(data.error || `上传失败（HTTP ${res.status}）`);
+            }
+            if (data.photo) {
+              await mountCloudPhotoRecord(data.photo, false);
+              uploadedCount++;
+            }
           }
-        }
-        closeModal();
-        if (nyModeEnabled) triggerNYSalvo(false);
-      });
 
-      clearBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        if (!uploadedRecords.length) return;
-        if (!window.confirm(`确定清空本地已上传的 ${uploadedRecords.length} 张照片吗？`)) return;
-        await clearAllUploadedPhotos();
+          try { localStorage.setItem(PASSCODE_STORAGE_KEY, passcode); } catch (err) { }
+          syncUploadCountUI();
+          refreshAllGalleryViews();
+          closeModal();
+          if (nyModeEnabled) triggerNYSalvo(false);
+        } catch (err) {
+          if (uploadedCount > 0) {
+            syncUploadCountUI();
+            refreshAllGalleryViews();
+          }
+          showError(err?.message || '上传失败，请检查网络或暗号后重试');
+          confirmBtn.disabled = false;
+          confirmBtn.textContent = `重试上传 (${pendingUploadFiles.length})`;
+        }
       });
     }
 
