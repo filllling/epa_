@@ -17,7 +17,7 @@ const MANIFEST_PATH = path.join(CLOUD_DIR, 'manifest.json');
 
 async function main() {
   const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/photos?select=id,storage_path,public_url,meta,story,created_at&order=created_at.asc`,
+    `${SUPABASE_URL}/rest/v1/photos?source=eq.cloud&select=id,storage_path,public_url,meta,story,folder_id,width,height,created_at&order=created_at.asc`,
     { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } }
   );
   if (!res.ok) {
@@ -62,6 +62,9 @@ async function main() {
       public_url: row.public_url,
       meta: row.meta,
       story: row.story,
+      folder_id: row.folder_id || null,
+      width: row.width || null,
+      height: row.height || null,
       created_at: row.created_at
     });
   }

@@ -9,6 +9,7 @@
   <link
     href="https://gs.jurieo.com/gemini/fonts-googleapis/css2?family=Great+Vibes&family=Ma+Shan+Zheng&family=Long+Cang&family=Noto+Sans+SC:wght@700&display=swap"
     rel="stylesheet">
+  <link rel="stylesheet" href="./gallery.css?v=20270102">
   <style>
     html {
       margin: 0;
@@ -548,6 +549,7 @@
 
     .upload-field input[type="text"],
     .upload-field input[type="password"],
+    .upload-field select,
     .upload-field textarea {
       width: 100%;
       padding: 8px 10px;
@@ -562,8 +564,14 @@
       resize: vertical;
     }
 
+    .upload-field select option {
+      background: #141418;
+      color: #f0ece4;
+    }
+
     .upload-field input[type="text"]:focus,
     .upload-field input[type="password"]:focus,
+    .upload-field select:focus,
     .upload-field textarea:focus {
       border-color: rgba(240, 198, 142, 0.6);
     }
@@ -1515,6 +1523,7 @@
 
       .upload-field input[type="text"],
       .upload-field input[type="password"],
+      .upload-field select,
       .upload-field textarea {
         font-size: 16px;
       }
@@ -1586,6 +1595,7 @@
 
       .upload-field input[type="text"],
       .upload-field input[type="password"],
+      .upload-field select,
       .upload-field textarea {
         padding: 6px 8px;
         font-size: 13px;
@@ -1661,6 +1671,7 @@
       <line x1="2.5" y1="8" x2="13.5" y2="8" />
     </svg>
   </button>
+  <button id="quick-wall-btn" type="button" aria-label="打开照片墙">进入照片墙</button>
   <button id="ny-burst-btn" type="button" aria-label="放一组跨年烟花" title="放一组跨年烟花">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
       <line x1="8" y1="1.5" x2="8" y2="5" />
@@ -1750,13 +1761,17 @@
       <div id="upload-preview-list" class="upload-preview-list"></div>
       <div class="upload-fields-grid">
         <div class="upload-field">
+          <label for="upload-folder-select">保存到文件夹</label>
+          <select id="upload-folder-select"></select>
+        </div>
+        <div class="upload-field">
           <label for="upload-passcode-input">上传暗号（首次后本机记住）</label>
           <input type="password" id="upload-passcode-input" maxlength="32" autocomplete="off" placeholder="请输入内部暗号" />
         </div>
-        <div class="upload-field">
-          <label for="upload-meta-input">卡片标题（选填）</label>
-          <input type="text" id="upload-meta-input" maxlength="40" placeholder="例如：2027 元旦合影" />
-        </div>
+      </div>
+      <div class="upload-field">
+        <label for="upload-meta-input">卡片标题（选填）</label>
+        <input type="text" id="upload-meta-input" maxlength="40" placeholder="例如：2027 元旦合影（留空默认用日期或文件名）" />
       </div>
       <div class="upload-field">
         <label for="upload-story-input">记忆文案（选填）</label>
@@ -1789,6 +1804,7 @@
     // Gesture recognition removed — using UI controls instead
     import QRCode from 'https://esm.sh/qrcode@1.5.3';
     import gsap from 'https://esm.sh/gsap@3.12.5';
+    import { createProGallery } from './gallery.js?v=20270102';
 
     const CONFIG = {
       goldCount: 1200, silverCount: 800, gemCount: 700, emeraldCount: 550, dustCount: 2400,
@@ -1887,13 +1903,12 @@
         const raw = localStorage.getItem('epa-state');
         if (!raw) return;
         const st = JSON.parse(raw);
-        if (st.s === STATE.WALL && dcPage) {
+        if (st.s === STATE.WALL) {
           setTimeout(() => {
             currentState = STATE.WALL;
-            dcOffsetX = st.ox || 0; dcOffsetY = st.oy || 0; dcScale = st.sc || 1;
-            clampDragCanvas();
+            showDragCanvas();
             updateHTMLOverlay();
-          }, 800);
+          }, 260);
         }
       } catch (e) { }
     }
@@ -1927,6 +1942,8 @@
     const SUPABASE_URL = 'https://cwqqeivdratgbhkuawmn.supabase.co';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hL1Zysi4wGXbqnX-4ThsxQ_uPpuPHtx';
     const PASSCODE_STORAGE_KEY = 'epa-upload-passcode';
+    let proGallery = null;
+    let openUploadModalForFolder = () => {};
     let cloudPhotos = [];
     let pendingUploadFiles = [];
     let pendingPreviewUrls = [];
@@ -1960,13 +1977,21 @@
       renderRingView();
       updateHTMLOverlay();
       animate();
-      // 拉取云端共享照片（Supabase）
-      loadCloudPhotos();
+      // 初始化商业级照片墙并拉取云端文件夹、照片与评论
+      proGallery = createProGallery({
+        supabaseUrl: SUPABASE_URL,
+        publishableKey: SUPABASE_PUBLISHABLE_KEY,
+        photoOriginals: PHOTO_ORIGINALS,
+        nyMemoryPhotos: NY_MEMORY_PHOTOS,
+        onDataChange: syncProGalleryDataTo3D,
+        onRequestUpload: (folderId) => openUploadModalForFolder(folderId),
+      });
+      proGallery.refreshAll();
       // 尝试自动播放（若从入口页衔接或桌面允许自动播放则直接出声）
       attemptAutoPlay();
       // 移动端/iOS Safari：必须在首次用户交互内同步解锁并调用 play()
       const unlockAudioOnGesture = (e) => {
-        if (e.target && (e.target.closest('#music-btn') || e.target.closest('#btn-music-toggle') || e.target.closest('#upload-modal'))) return;
+        if (e.target && (e.target.closest('#music-btn') || e.target.closest('#btn-music-toggle') || e.target.closest('#upload-modal') || e.target.closest('#pg-lightbox') || e.target.closest('#pg-dialog-backdrop'))) return;
         if (userPausedMusic) return;
         playMusicSync();
       };
@@ -2569,15 +2594,22 @@
     function updateHTMLOverlay() {
       const wrapper = document.getElementById('canvas-wrapper');
       const ringScene = document.getElementById('ring-scene');
+      const quickWallBtn = document.getElementById('quick-wall-btn');
+      const burstBtn = document.getElementById('ny-burst-btn');
       wrapper.classList.remove('show-zoom', 'show-wall', 'show-ring');
       if (currentState === STATE.WALL) {
-        wrapper.classList.add('show-wall');
         ringScene.style.display = 'none';
+        if (quickWallBtn) quickWallBtn.style.display = 'none';
+        if (burstBtn) burstBtn.style.display = 'none';
       } else if (currentState === STATE.RING) {
         wrapper.classList.add('show-ring');
         ringScene.style.display = 'block';
+        if (quickWallBtn) quickWallBtn.style.display = '';
+        if (burstBtn) burstBtn.style.display = '';
       } else {
         ringScene.style.display = 'none';
+        if (quickWallBtn) quickWallBtn.style.display = '';
+        if (burstBtn) burstBtn.style.display = '';
       }
     }
 
@@ -3069,46 +3101,12 @@
       clampDragCanvas();
     }
 
-    let dcResizeBound = false;
-
     function showDragCanvas() {
-      if (!dcPage) initDragCanvas();
-      const wrapper = document.getElementById('canvas-wrapper');
-      wrapper.classList.add('show-wall');
-      if (dcHideTimeout) { clearTimeout(dcHideTimeout); dcHideTimeout = null; }
-      dcPage.style.display = 'block';
-      dcPage.style.opacity = '0';
-      document.documentElement.style.overscrollBehaviorX = 'none';
-      // fit-to-screen：自动缩放 + 居中，完整显示所有照片
-      fitWallToScreen();
-      // 移动端地址栏收起/展开时重新适配（仅绑定一次）
-      if (!dcResizeBound) {
-        dcResizeBound = true;
-        window.addEventListener('resize', () => {
-          if (dcPage && dcPage.style.display !== 'none') fitWallToScreen();
-        }, { passive: true });
-      }
-      dcPage.style.transition = 'opacity 0.4s ease';
-      requestAnimationFrame(() => { dcPage.style.opacity = '1'; });
-      dcBreathTweens.forEach(t => t.play(0));
-      resizeDCParticles();
+      if (proGallery) proGallery.show();
     }
 
     function hideDragCanvas() {
-      if (!dcPage) return;
-      const wrapper = document.getElementById('canvas-wrapper');
-      wrapper.classList.remove('show-wall');
-      dcBreathTweens.forEach(t => t.pause());
-      dcPage.classList.remove('is-focusing');
-      dcActiveCard = null;
-      if (dcVignette) dcVignette.style.opacity = '0';
-      document.documentElement.style.overscrollBehaviorX = '';
-      dcPage.style.opacity = '0';
-      dcPage.style.transition = 'opacity 0.2s ease';
-      dcHideTimeout = setTimeout(() => { dcPage.style.display = 'none'; }, 200);
-      // Remove any fullscreen overlays
-      document.querySelectorAll('.fullscreen-overlay').forEach(o => o.remove());
-      dcFullscreenOpen = false;
+      if (proGallery) proGallery.hide();
     }
 
 
@@ -3238,7 +3236,7 @@
     (function initRingDoubleTap() {
       document.addEventListener('click', (e) => {
         if (currentState !== STATE.RING) return;
-        if (e.target.closest('#ui-panel') || e.target.closest('#toggle-btn') || e.target.closest('#music-btn') || e.target.closest('#upload-btn') || e.target.closest('#upload-modal') || e.target.closest('#ny-burst-btn') || e.target.closest('#ny-subtitle') || e.target.closest('#ny-music-tip') || e.target.closest('button')) return;
+        if (e.target.closest('#ui-panel') || e.target.closest('#toggle-btn') || e.target.closest('#music-btn') || e.target.closest('#upload-btn') || e.target.closest('#quick-wall-btn') || e.target.closest('#upload-modal') || e.target.closest('#pro-gallery-root') || e.target.closest('#pg-lightbox') || e.target.closest('#pg-dialog-backdrop') || e.target.closest('#ny-burst-btn') || e.target.closest('#ny-subtitle') || e.target.closest('#ny-music-tip') || e.target.closest('button')) return;
         // 首次点击请求横屏全屏（在用户手势中调用）
         if (!ringFullscreenRequested) {
           ringFullscreenRequested = true;
@@ -3820,6 +3818,19 @@
         }
       });
 
+      const quickWallBtn = document.getElementById('quick-wall-btn');
+      if (quickWallBtn) {
+        quickWallBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          document.getElementById('ui-panel').classList.add('hidden');
+          currentState = STATE.WALL;
+          showDragCanvas();
+          updateHTMLOverlay();
+          saveAppState();
+          try { screen.orientation.unlock(); } catch (err) { }
+        });
+      }
+
       document.getElementById('btn-mode-wall').addEventListener('click', async () => {
         document.getElementById('ui-panel').classList.add('hidden');
         if (photoUrls.length > 0) {
@@ -3891,7 +3902,7 @@
       }
       autoLoadPhotos();    }
 
-    // === Supabase 云端共享照片系统（全员实时同步 + 暗号保护 + 三场景联动） ===
+    // === Supabase 云端共享照片系统（与商业级照片墙 / 环形画廊 / 3D 星云三端同步） ===
     async function compressImageFile(file, maxEdge = 1600, quality = 0.86) {
       try {
         const objectUrl = URL.createObjectURL(file);
@@ -3904,7 +3915,7 @@
         URL.revokeObjectURL(objectUrl);
         let w = img.naturalWidth || img.width;
         let h = img.naturalHeight || img.height;
-        if (!w || !h) return file;
+        if (!w || !h) return { blob: file, width: 0, height: 0 };
         if (Math.max(w, h) > maxEdge) {
           const ratio = maxEdge / Math.max(w, h);
           w = Math.max(1, Math.round(w * ratio));
@@ -3916,29 +3927,32 @@
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, w, h);
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-        return blob || file;
+        return { blob: blob || file, width: w, height: h };
       } catch (e) {
-        return file;
+        return { blob: file, width: 0, height: 0 };
       }
     }
 
-    function syncUploadCountUI() {
+    function populateUploadFolderSelect(preferredFolderId = null) {
+      const sel = document.getElementById('upload-folder-select');
+      if (!sel || !proGallery) return;
+      const folders = proGallery.getFolders();
+      if (!folders.length) {
+        sel.innerHTML = '<option value="">新的记忆</option>';
+        return;
+      }
+      const targetId = preferredFolderId || proGallery.getActiveFolderId() || (folders.find(f => f.is_default)?.id) || folders[0].id;
+      sel.innerHTML = folders
+        .map((f) => `<option value="${f.id}"${f.id === targetId ? ' selected' : ''}>${escapeHtml(f.name)}</option>`)
+        .join('');
+    }
+
+    function syncUploadCountUI(totalCount, folderCount) {
       const hint = document.getElementById('upload-count-hint');
-      const count = cloudPhotos.length;
       if (hint) {
         hint.style.display = 'block';
-        hint.textContent = count > 0 ? `云端共享照片 ${count} 张` : '云端暂无新增照片';
-      }
-    }
-
-    function refreshAllGalleryViews() {
-      renderRingView();
-      if (dcPage) {
-        buildPhotoCards();
-        if (currentState === STATE.WALL) {
-          dcBreathTweens.forEach(t => t.play(0));
-          fitWallToScreen();
-        }
+        const cloudCnt = cloudPhotos.length;
+        hint.textContent = `共 ${totalCount} 张照片 · ${folderCount} 个文件夹（云端新增 ${cloudCnt} 张）`;
       }
     }
 
@@ -3949,9 +3963,9 @@
       cloudPhotos.push(rec);
       CARD_INFO[url] = { meta: rec.meta, story: rec.story, uploadId: rec.id };
       PHOTO_ORIGINALS[url] = url;
-      photoUrls.push(url);
+      if (!photoUrls.includes(url)) photoUrls.push(url);
 
-      if (refreshViews) refreshAllGalleryViews();
+      if (refreshViews) renderRingView();
 
       try {
         const tex = await loadPhotoTexture(url);
@@ -3993,81 +4007,41 @@
       disposeUploadedPhotoMesh(id);
     }
 
-    async function loadCloudPhotos() {
-      try {
-        const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/photos?select=id,storage_path,public_url,meta,story,created_at&order=created_at.asc`,
-          { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } }
-        );
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const rows = await res.json();
-        const remoteIds = new Set(rows.map(r => r.id));
+    async function syncProGalleryDataTo3D({ folders, photos }) {
+      const remoteCloud = photos.filter((p) => p.source === 'cloud');
+      const remoteCloudIds = new Set(remoteCloud.map((p) => p.id));
+      let ringChanged = false;
 
-        // 清理已被其他朋友在云端删除的照片
-        let changed = false;
-        for (const existing of [...cloudPhotos]) {
-          if (!remoteIds.has(existing.id)) {
-            unmountCloudPhotoRecord(existing.id);
-            changed = true;
-          }
-        }
-        // 挂载云端新照片
-        for (const rec of rows) {
-          if (!cloudPhotos.some(p => p.id === rec.id)) {
-            await mountCloudPhotoRecord(rec, false);
-            changed = true;
-          }
-        }
-        syncUploadCountUI();
-        if (changed) refreshAllGalleryViews();
-      } catch (e) {
-        console.warn('Load cloud photos failed:', e);
-        syncUploadCountUI();
-      }
-    }
-
-    async function deleteCloudPhoto(cloudId) {
-      if (!window.confirm('确定从云端共享相册删除这张照片吗？删除后所有人都会同步移除。')) return false;
-      let passcode = '';
-      try { passcode = localStorage.getItem(PASSCODE_STORAGE_KEY) || ''; } catch (e) { }
-      if (!passcode) {
-        passcode = (window.prompt('请输入内部暗号以确认删除：') || '').trim();
-        if (!passcode) return false;
-      }
-
-      const sendDelete = async (code) => {
-        const res = await fetch(`${SUPABASE_URL}/functions/v1/photo-upload`, {
-          method: 'DELETE',
-          headers: {
-            apikey: SUPABASE_PUBLISHABLE_KEY,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ id: cloudId, passcode: code })
-        });
-        const body = await res.json().catch(() => ({}));
-        return { status: res.status, ok: res.ok, body };
-      };
-
-      let result = await sendDelete(passcode);
-      if (result.status === 401) {
-        try { localStorage.removeItem(PASSCODE_STORAGE_KEY); } catch (e) { }
-        const retryCode = (window.prompt('暗号不正确，请重新输入内部暗号：') || '').trim();
-        if (!retryCode) return false;
-        result = await sendDelete(retryCode);
-        if (result.ok) {
-          try { localStorage.setItem(PASSCODE_STORAGE_KEY, retryCode); } catch (e) { }
+      // 同步内置照片被编辑过的标题/故事到环形画廊
+      for (const p of photos) {
+        if (p.source === 'static') {
+          const rel = (p.public_url || '').replace(/^photos\//, '');
+          CARD_INFO[rel] = { meta: p.meta, story: p.story };
         }
       }
 
-      if (!result.ok) {
-        window.alert(result.body?.error || '删除失败，请稍后重试');
-        return false;
+      for (const existing of [...cloudPhotos]) {
+        if (!remoteCloudIds.has(existing.id)) {
+          unmountCloudPhotoRecord(existing.id);
+          ringChanged = true;
+        }
+      }
+      for (const rec of remoteCloud) {
+        const existing = cloudPhotos.find((c) => c.id === rec.id);
+        if (!existing) {
+          await mountCloudPhotoRecord(rec, false);
+          ringChanged = true;
+        } else {
+          existing.meta = rec.meta;
+          existing.story = rec.story;
+          existing.folder_id = rec.folder_id;
+          CARD_INFO[rec.public_url] = { meta: rec.meta, story: rec.story, uploadId: rec.id };
+        }
       }
 
-      unmountCloudPhotoRecord(cloudId);
-      syncUploadCountUI();
-      refreshAllGalleryViews();
-      return true;
+      populateUploadFolderSelect();
+      syncUploadCountUI(photos.length, folders.length);
+      if (ringChanged) renderRingView();
     }
 
     function setupPhotoUploader() {
@@ -4081,6 +4055,7 @@
       const fileInput = document.getElementById('upload-file-input');
       const dropzone = document.getElementById('upload-dropzone');
       const previewList = document.getElementById('upload-preview-list');
+      const folderSelect = document.getElementById('upload-folder-select');
       const passcodeInput = document.getElementById('upload-passcode-input');
       const metaInput = document.getElementById('upload-meta-input');
       const storyInput = document.getElementById('upload-story-input');
@@ -4145,9 +4120,10 @@
         renderPendingPreviews();
       }
 
-      function openModal(e) {
-        if (e) e.stopPropagation();
+      function openModal(e, preferredFolderId = null) {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
         document.getElementById('ui-panel').classList.add('hidden');
+        populateUploadFolderSelect(preferredFolderId);
         try {
           const saved = localStorage.getItem(PASSCODE_STORAGE_KEY);
           if (saved && !passcodeInput.value) passcodeInput.value = saved;
@@ -4158,6 +4134,8 @@
         if (dialogEl) dialogEl.scrollTop = 0;
       }
 
+      openUploadModalForFolder = (folderId) => openModal(null, folderId);
+
       function closeModal(e) {
         if (e) e.stopPropagation();
         modal.classList.remove('open');
@@ -4166,14 +4144,14 @@
         storyInput.value = '';
       }
 
-      openCornerBtn.addEventListener('click', openModal);
-      openPanelBtn.addEventListener('click', openModal);
+      openCornerBtn.addEventListener('click', (e) => openModal(e));
+      openPanelBtn.addEventListener('click', (e) => openModal(e));
       if (refreshCloudBtn) {
         refreshCloudBtn.addEventListener('click', async (e) => {
           e.stopPropagation();
           refreshCloudBtn.disabled = true;
           refreshCloudBtn.textContent = '同步中…';
-          await loadCloudPhotos();
+          if (proGallery) await proGallery.refreshAll();
           refreshCloudBtn.disabled = false;
           refreshCloudBtn.textContent = '刷新云端';
         });
@@ -4221,18 +4199,18 @@
 
         showError('');
         confirmBtn.disabled = true;
+        const selectedFolderId = folderSelect ? folderSelect.value : '';
         const customMeta = metaInput.value.trim();
         const customStory = storyInput.value.trim();
         const now = new Date();
         const defaultDate = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()}`;
         const filesToProcess = [...pendingUploadFiles];
-        let uploadedCount = 0;
 
         try {
           for (let i = 0; i < filesToProcess.length; i++) {
             confirmBtn.textContent = `上传中 ${i + 1}/${filesToProcess.length}…`;
             const f = filesToProcess[i];
-            const blob = await compressImageFile(f);
+            const { blob, width, height } = await compressImageFile(f);
             const baseName = f.name.replace(/\.[^.]+$/, '').slice(0, 24);
             const meta = customMeta
               ? (filesToProcess.length > 1 ? `${customMeta} · ${i + 1}` : customMeta)
@@ -4243,6 +4221,9 @@
             fd.append('passcode', passcode);
             fd.append('meta', meta);
             fd.append('story', story);
+            if (selectedFolderId) fd.append('folder_id', selectedFolderId);
+            if (width > 0) fd.append('width', String(width));
+            if (height > 0) fd.append('height', String(height));
             const uploadFileName = (f.name.replace(/\.[^.]+$/, '') || 'photo') + '.jpg';
             fd.append('file', blob, uploadFileName);
 
@@ -4258,22 +4239,15 @@
               }
               throw new Error(data.error || `上传失败（HTTP ${res.status}）`);
             }
-            if (data.photo) {
-              await mountCloudPhotoRecord(data.photo, false);
-              uploadedCount++;
+            if (data.photo && proGallery) {
+              proGallery.addPhoto(data.photo);
             }
           }
 
           try { localStorage.setItem(PASSCODE_STORAGE_KEY, passcode); } catch (err) { }
-          syncUploadCountUI();
-          refreshAllGalleryViews();
           closeModal();
           if (nyModeEnabled) triggerNYSalvo(false);
         } catch (err) {
-          if (uploadedCount > 0) {
-            syncUploadCountUI();
-            refreshAllGalleryViews();
-          }
           showError(err?.message || '上传失败，请检查网络或暗号后重试');
           confirmBtn.disabled = false;
           confirmBtn.textContent = `重试上传 (${pendingUploadFiles.length})`;
@@ -4287,6 +4261,7 @@
       if (rAF_main) { cancelAnimationFrame(rAF_main); rAF_main = null; }
       if (nyRAF) { cancelAnimationFrame(nyRAF); nyRAF = null; }
       if (nyCountdownTimer) { clearInterval(nyCountdownTimer); nyCountdownTimer = null; }
+      if (proGallery) proGallery.destroy();
       saveBgmState();
       // 暂停并释放音频
       if (audioEl) { audioEl.pause(); audioEl.src = ''; }
