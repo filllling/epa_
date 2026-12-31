@@ -95,6 +95,7 @@ export function createProGallery({
   nyMemoryPhotos = new Set(),
   onDataChange = () => {},
   onRequestUpload = () => {},
+  onRequestBackToRing = () => {},
 }) {
   const supabase = createClient(supabaseUrl, publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -108,15 +109,19 @@ export function createProGallery({
     commentsByPhoto: new Map(), // photoId -> Comment[]
     commentCounts: new Map(),   // photoId -> number
     activeFolderId: 'ALL',
+    densityScale: 1,            // 0.78 紧凑 | 1 标准 | 1.32 大图（双指捏合切换）
     lightboxIndex: -1,
     lightboxList: [],
     zoomed: false,
+    zoomScale: 1,
+    panX: 0,
+    panY: 0,
     sheetOpen: false,
     realtimeSubscribed: false,
     realtimeChannel: null,
   };
 
-  let rootEl, folderStripEl, manageFolderBtn, newFolderBtn, gridEl, subTitleEl, subMetaEl;
+  let rootEl, folderStripEl, backRingBtn, manageFolderBtn, newFolderBtn, gridEl, subTitleEl, subMetaEl, gestureToastEl;
   let lbEl, lbStageEl, lbImgWrapEl, lbImgEl, lbCounterEl, lbOrigLinkEl, lbZoomBtnEl;
   let lbPrevBtn, lbNextBtn, lbTitleEl, lbStoryEl, lbFolderSelectEl, lbEditBtn, lbDeleteBtn;
   let lbCommentsTitleEl, lbCommentListEl, lbNickInput, lbPassInput, lbPassSavedBtn, lbTextInput, lbSendBtn, lbComposerErr;
@@ -124,6 +129,34 @@ export function createProGallery({
   let dialogBackdrop, dialogBox;
   let resizeObserver = null;
   let relayoutTimer = null;
+  let toastTimer = null;
+  let popstateHandler = null;
+  let ignoreNextPopstate = 0;
+
+  function popNavHistoryIf(expectedView) {
+    try {
+      if (window.history && window.history.state?.pgView === expectedView) {
+        ignoreNextPopstate++;
+        window.history.back();
+      }
+    } catch {}
+  }
+
+  function showGestureToast(text) {
+    if (!gestureToastEl) return;
+    gestureToastEl.textContent = text;
+    gestureToastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => gestureToastEl.classList.remove('show'), 1400);
+  }
+
+  function pushNavHistory(view) {
+    try {
+      if (window.history && window.history.pushState) {
+        window.history.pushState({ pgView: view, ts: Date.now() }, '');
+      }
+    } catch {}
+  }
 
   function getSavedPasscode() {
     try { return localStorage.getItem(PASSCODE_STORAGE_KEY) || ''; } catch { return ''; }
@@ -220,6 +253,7 @@ export function createProGallery({
         <div class="pg-toolbar-inner">
           <div class="pg-folder-strip" role="tablist" aria-label="相册文件夹"></div>
           <div class="pg-toolbar-actions">
+            <button type="button" class="pg-action-btn" data-act="back-ring" title="返回 3D 环形画廊">← 画廊</button>
             <button type="button" class="pg-action-btn" data-act="manage-folder" style="display:none;">管理</button>
             <button type="button" class="pg-action-btn" data-act="new-folder">+ 文件夹</button>
           </div>
@@ -235,13 +269,22 @@ export function createProGallery({
     `;
     document.body.appendChild(rootEl);
 
+    gestureToastEl = document.createElement('div');
+    gestureToastEl.className = 'pg-gesture-toast';
+    document.body.appendChild(gestureToastEl);
+
     folderStripEl = rootEl.querySelector('.pg-folder-strip');
+    backRingBtn = rootEl.querySelector('[data-act="back-ring"]');
     manageFolderBtn = rootEl.querySelector('[data-act="manage-folder"]');
     newFolderBtn = rootEl.querySelector('[data-act="new-folder"]');
     gridEl = rootEl.querySelector('.pg-grid');
     subTitleEl = rootEl.querySelector('.pg-section-title');
     subMetaEl = rootEl.querySelector('.pg-section-meta');
 
+    backRingBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onRequestBackToRing();
+    });
     newFolderBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       openFolderDialog('create');
@@ -252,6 +295,8 @@ export function createProGallery({
       if (folder) openFolderDialog('manage', folder);
     });
 
+    bindWallGestures();
+
     // 2. Lightbox 查看器 + 实时评论
     lbEl = document.createElement('div');
     lbEl.id = 'pg-lightbox';
@@ -260,7 +305,10 @@ export function createProGallery({
     lbEl.innerHTML = `
       <div class="pg-lb-stage">
         <div class="pg-lb-topbar">
-          <div class="pg-lb-counter">1 / 1</div>
+          <div class="pg-lb-top-left">
+            <button type="button" class="pg-lb-icon-btn" data-lb="back" aria-label="返回照片墙">← 返回</button>
+            <div class="pg-lb-counter">1 / 1</div>
+          </div>
           <div class="pg-lb-top-actions">
             <a class="pg-lb-icon-btn" data-lb="orig" href="#" target="_blank" rel="noopener">原图</a>
             <button type="button" class="pg-lb-icon-btn" data-lb="zoom" title="缩放">1× / 2×</button>
@@ -380,8 +428,120 @@ export function createProGallery({
     }
   }
 
+  function switchFolderByDelta(delta) {
+    const ids = ['ALL', ...state.folders.map((f) => f.id)];
+    const cur = ids.indexOf(state.activeFolderId);
+    const next = cur + delta;
+    if (next < 0 || next >= ids.length) return;
+    state.activeFolderId = ids[next];
+    renderFolderBar();
+    renderGrid();
+    rootEl.scrollTo({ top: 0, behavior: 'smooth' });
+    const folder = state.folders.find((f) => f.id === state.activeFolderId);
+    showGestureToast(folder ? folder.name : '全部记忆');
+    const activeTab = folderStripEl.querySelector('.pg-folder-tab.is-active');
+    if (activeTab && activeTab.scrollIntoView) {
+      activeTab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }
+
+  function bindWallGestures() {
+    const bodyEl = rootEl.querySelector('.pg-body');
+    let sx = 0, sy = 0, tracking = false;
+    let pinchStart = 0, pinchHandled = false;
+
+    bodyEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        tracking = false;
+        pinchStart = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        pinchHandled = false;
+        return;
+      }
+      if (e.touches.length === 1) {
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+        tracking = true;
+      }
+    }, { passive: true });
+
+    bodyEl.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && pinchStart > 0 && !pinchHandled) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const ratio = dist / pinchStart;
+        const levels = [0.76, 1, 1.32];
+        const labels = ['紧凑视图', '标准视图', '大图视图'];
+        const curIdx = levels.indexOf(state.densityScale);
+        if (ratio > 1.24 && curIdx < levels.length - 1) {
+          pinchHandled = true;
+          state.densityScale = levels[curIdx + 1];
+          renderGrid();
+          showGestureToast(labels[curIdx + 1]);
+        } else if (ratio < 0.78 && curIdx > 0) {
+          pinchHandled = true;
+          state.densityScale = levels[curIdx - 1];
+          renderGrid();
+          showGestureToast(labels[curIdx - 1]);
+        }
+      }
+    }, { passive: true });
+
+    bodyEl.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) pinchStart = 0;
+      if (!tracking || e.changedTouches.length !== 1) return;
+      tracking = false;
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      // 明显的横向滑动（避免误触上下滚动）切换相邻文件夹
+      if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+        switchFolderByDelta(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+
+    // 系统侧滑返回手势（Android / iOS 浏览器历史栈逐级返回）
+    popstateHandler = () => {
+      if (ignoreNextPopstate > 0) {
+        ignoreNextPopstate--;
+        return;
+      }
+      if (dialogBackdrop.classList.contains('open')) {
+        closeDialog();
+      } else if (state.sheetOpen) {
+        setSheetOpen(false, true);
+      } else if (lbEl.classList.contains('is-open')) {
+        closeLightbox(true);
+      } else if (state.isOpen) {
+        onRequestBackToRing();
+      }
+    };
+    window.addEventListener('popstate', popstateHandler);
+  }
+
+  function applyImageTransform() {
+    if (state.zoomScale <= 1.02) {
+      lbImgEl.style.transform = '';
+      lbImgEl.classList.remove('is-zoomed');
+      state.zoomed = false;
+      state.zoomScale = 1;
+      state.panX = 0;
+      state.panY = 0;
+      lbZoomBtnEl.textContent = '1× / 2×';
+    } else {
+      lbImgEl.style.transform = `translate3d(${state.panX.toFixed(1)}px, ${state.panY.toFixed(1)}px, 0) scale(${state.zoomScale.toFixed(3)})`;
+      lbImgEl.classList.add('is-zoomed');
+      state.zoomed = true;
+      lbZoomBtnEl.textContent = '还原';
+    }
+  }
+
   function bindLightboxEvents() {
-    lbEl.querySelector('[data-lb="close"]').addEventListener('click', closeLightbox);
+    lbEl.querySelector('[data-lb="close"]').addEventListener('click', () => closeLightbox(false));
+    lbEl.querySelector('[data-lb="back"]').addEventListener('click', () => closeLightbox(false));
     lbPrevBtn.addEventListener('click', () => stepLightbox(-1));
     lbNextBtn.addEventListener('click', () => stepLightbox(1));
     lbZoomBtnEl.addEventListener('click', toggleZoom);
@@ -530,95 +690,166 @@ export function createProGallery({
       else if (e.key === 'ArrowRight') stepLightbox(1);
     });
 
-    // 桌面双击缩放 + 移动端双指缩放 / 左右滑动切图 / 下滑关闭 / 双击缩放
-    let touchStartX = 0, touchStartY = 0, touchDeltaX = 0, touchDeltaY = 0;
-    let isSwiping = false, swipeAxis = null, lastTapTime = 0;
-    let pinchStartDist = 0, pinchScale = 1, pinchStartScale = 1;
+    // 桌面点击/双击 + 移动端单击照片返回 / 双击缩放 / 双指捏合缩放 / 放大后单指拖动 / 左右滑切图 / 下滑关闭 / 上滑拉出评论
+    let touchStartX = 0, touchStartY = 0, touchDeltaX = 0, touchDeltaY = 0, touchStartTime = 0;
+    let isSwiping = false, isPanning = false, panStartX = 0, panStartY = 0, swipeAxis = null;
+    let lastTapTime = 0, singleTapTimer = null, touchMoved = false;
+    let pinchStartDist = 0, pinchStartScale = 1;
+    let lastTouchEndAt = 0;
+
+    function handleStageSingleTap() {
+      if (state.sheetOpen) {
+        setSheetOpen(false);
+        return;
+      }
+      if (state.zoomed) {
+        state.zoomScale = 1;
+        applyImageTransform();
+        return;
+      }
+      closeLightbox(false);
+    }
+
+    // 桌面鼠标点击照片/空白处返回，双击缩放
+    lbStageEl.addEventListener('click', (e) => {
+      if (Date.now() - lastTouchEndAt < 450) return;
+      if (e.target.closest('.pg-lb-topbar') || e.target.closest('.pg-lb-mobile-bar') || e.target.closest('.pg-lb-nav')) return;
+      clearTimeout(singleTapTimer);
+      singleTapTimer = setTimeout(() => {
+        handleStageSingleTap();
+      }, 220);
+    });
 
     lbImgEl.addEventListener('dblclick', (e) => {
       e.stopPropagation();
+      clearTimeout(singleTapTimer);
       toggleZoom();
     });
 
     lbStageEl.addEventListener('touchstart', (e) => {
       if (e.target.closest('.pg-lb-topbar') || e.target.closest('.pg-lb-mobile-bar')) return;
-      if (state.sheetOpen) {
-        setSheetOpen(false);
-        return;
-      }
+      touchMoved = false;
       if (e.touches.length === 2) {
+        clearTimeout(singleTapTimer);
         isSwiping = false;
+        isPanning = false;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         pinchStartDist = Math.hypot(dx, dy);
-        pinchStartScale = pinchScale;
+        pinchStartScale = state.zoomScale;
         return;
       }
       if (e.touches.length !== 1) return;
       const now = Date.now();
-      if (now - lastTapTime < 280) {
-        pinchScale = state.zoomed ? 1 : 1.95;
-        toggleZoom();
-        lastTapTime = 0;
-        return;
-      }
-      lastTapTime = now;
-      if (state.zoomed) return;
+      touchStartTime = now;
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
       touchDeltaX = 0;
       touchDeltaY = 0;
       swipeAxis = null;
-      isSwiping = true;
-      lbImgWrapEl.classList.add('is-dragging');
+
+      if (now - lastTapTime < 260) {
+        clearTimeout(singleTapTimer);
+        lastTapTime = 0;
+        isSwiping = false;
+        isPanning = false;
+        toggleZoom();
+        return;
+      }
+      lastTapTime = now;
+
+      if (state.sheetOpen) return;
+
+      if (state.zoomed) {
+        isPanning = true;
+        panStartX = state.panX;
+        panStartY = state.panY;
+        lbImgEl.style.transition = 'none';
+      } else {
+        isSwiping = true;
+        lbImgWrapEl.classList.add('is-dragging');
+      }
     }, { passive: true });
 
     lbStageEl.addEventListener('touchmove', (e) => {
       if (e.touches.length === 2 && pinchStartDist > 0) {
         e.preventDefault();
+        touchMoved = true;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy);
-        pinchScale = Math.max(1, Math.min(3.2, pinchStartScale * (dist / pinchStartDist)));
-        state.zoomed = pinchScale > 1.05;
-        lbImgEl.classList.toggle('is-zoomed', state.zoomed);
-        lbImgEl.style.transform = pinchScale > 1.02 ? `scale(${pinchScale.toFixed(3)})` : '';
-        lbZoomBtnEl.textContent = state.zoomed ? '还原' : '1× / 2×';
+        state.zoomScale = Math.max(1, Math.min(3.2, pinchStartScale * (dist / pinchStartDist)));
+        applyImageTransform();
         return;
       }
-      if (!isSwiping || e.touches.length !== 1 || state.zoomed) return;
+      if (e.touches.length !== 1) return;
       touchDeltaX = e.touches[0].clientX - touchStartX;
       touchDeltaY = e.touches[0].clientY - touchStartY;
-      if (!swipeAxis && (Math.abs(touchDeltaX) > 10 || Math.abs(touchDeltaY) > 10)) {
+      if (Math.abs(touchDeltaX) > 8 || Math.abs(touchDeltaY) > 8) touchMoved = true;
+
+      if (isPanning && state.zoomed) {
+        e.preventDefault();
+        const limit = 220 * state.zoomScale;
+        state.panX = Math.max(-limit, Math.min(limit, panStartX + touchDeltaX));
+        state.panY = Math.max(-limit, Math.min(limit, panStartY + touchDeltaY));
+        applyImageTransform();
+        return;
+      }
+
+      if (!isSwiping || state.zoomed) return;
+      if (!swipeAxis && (Math.abs(touchDeltaX) > 8 || Math.abs(touchDeltaY) > 8)) {
         swipeAxis = Math.abs(touchDeltaX) >= Math.abs(touchDeltaY) ? 'x' : 'y';
       }
       if (swipeAxis === 'x') {
-        lbImgWrapEl.style.transform = `translate3d(${touchDeltaX * 0.65}px, 0, 0)`;
+        lbImgWrapEl.style.transform = `translate3d(${touchDeltaX * 0.72}px, 0, 0)`;
       } else if (swipeAxis === 'y' && touchDeltaY > 0) {
-        const scale = Math.max(0.84, 1 - touchDeltaY / 900);
-        lbImgWrapEl.style.transform = `translate3d(0, ${touchDeltaY * 0.75}px, 0) scale(${scale.toFixed(3)})`;
+        const scale = Math.max(0.82, 1 - touchDeltaY / 750);
+        const bgAlpha = Math.max(0.35, 1 - touchDeltaY / 420);
+        lbEl.style.background = `rgba(5, 5, 7, ${bgAlpha.toFixed(2)})`;
+        lbImgWrapEl.style.transform = `translate3d(0, ${touchDeltaY * 0.8}px, 0) scale(${scale.toFixed(3)})`;
       }
     }, { passive: false });
 
     lbStageEl.addEventListener('touchend', (e) => {
+      lastTouchEndAt = Date.now();
       if (e.touches.length < 2) {
         pinchStartDist = 0;
-        if (pinchScale <= 1.05) {
-          pinchScale = 1;
-          state.zoomed = false;
-          lbImgEl.classList.remove('is-zoomed');
-          lbImgEl.style.transform = '';
-          lbZoomBtnEl.textContent = '1× / 2×';
+        if (state.zoomScale <= 1.06) {
+          state.zoomScale = 1;
+          applyImageTransform();
         }
       }
-      if (!isSwiping) return;
-      isSwiping = false;
-      lbImgWrapEl.classList.remove('is-dragging');
-      lbImgWrapEl.style.transform = '';
-      if (swipeAxis === 'x' && Math.abs(touchDeltaX) > 54) {
-        stepLightbox(touchDeltaX < 0 ? 1 : -1);
-      } else if (swipeAxis === 'y' && touchDeltaY > 95) {
-        closeLightbox();
+      if (isPanning) {
+        isPanning = false;
+        lbImgEl.style.transition = '';
+      }
+      if (isSwiping) {
+        isSwiping = false;
+        lbImgWrapEl.classList.remove('is-dragging');
+        lbImgWrapEl.style.transform = '';
+        lbEl.style.background = '';
+        const dt = Math.max(1, Date.now() - touchStartTime);
+        const quickFlickX = Math.abs(touchDeltaX) > 26 && dt < 220;
+        if (swipeAxis === 'x' && (Math.abs(touchDeltaX) > 42 || quickFlickX)) {
+          stepLightbox(touchDeltaX < 0 ? 1 : -1);
+          return;
+        }
+        if (swipeAxis === 'y' && touchDeltaY > 70) {
+          closeLightbox(false);
+          return;
+        }
+        if (swipeAxis === 'y' && touchDeltaY < -65 && window.innerWidth < 900) {
+          setSheetOpen(true);
+          return;
+        }
+      }
+
+      // 单击照片或空白处：延迟 240ms 确认非双击后返回上一级（或收起评论/还原缩放）
+      if (!touchMoved && e.touches.length === 0 && lastTapTime !== 0) {
+        clearTimeout(singleTapTimer);
+        singleTapTimer = setTimeout(() => {
+          handleStageSingleTap();
+        }, 240);
       }
     }, { passive: true });
   }
@@ -634,16 +865,22 @@ export function createProGallery({
   }
 
   function toggleZoom() {
-    state.zoomed = !state.zoomed;
-    lbImgEl.classList.toggle('is-zoomed', state.zoomed);
-    lbImgEl.style.transform = state.zoomed ? 'scale(1.95)' : '';
-    lbZoomBtnEl.textContent = state.zoomed ? '还原' : '1× / 2×';
+    state.zoomScale = state.zoomed ? 1 : 2.0;
+    state.panX = 0;
+    state.panY = 0;
+    applyImageTransform();
   }
 
-  function setSheetOpen(open) {
+  function setSheetOpen(open, fromPopstate = false) {
+    const wasOpen = state.sheetOpen;
     state.sheetOpen = open;
     lbEl.classList.toggle('is-sheet-open', open);
-    if (open) syncComposerPasscodeUI();
+    if (open) {
+      syncComposerPasscodeUI();
+      if (!wasOpen) pushNavHistory('sheet');
+    } else if (wasOpen && !fromPopstate) {
+      popNavHistoryIf('sheet');
+    }
   }
 
   function renderFolderBar() {
@@ -725,7 +962,8 @@ export function createProGallery({
     const containerW = Math.max(260, Math.floor(bodyRect.width || (window.innerWidth - 24)));
     const isMobile = containerW < 520;
     const gap = isMobile ? 6 : 10;
-    const targetH = containerW < 460 ? 168 : (containerW < 760 ? 202 : (containerW < 1100 ? 236 : 268));
+    const baseTargetH = containerW < 460 ? 168 : (containerW < 760 ? 202 : (containerW < 1100 ? 236 : 268));
+    const targetH = Math.round(baseTargetH * state.densityScale);
     const rows = computeJustifiedRows(items, containerW, targetH, gap);
 
     const frag = document.createDocumentFragment();
@@ -809,11 +1047,11 @@ export function createProGallery({
     const idx = state.lightboxList.findIndex((p) => p.id === photoId);
     if (idx === -1) return;
     state.lightboxIndex = idx;
-    state.zoomed = false;
+    state.zoomScale = 1;
+    state.panX = 0;
+    state.panY = 0;
     setSheetOpen(false);
-    lbImgEl.classList.remove('is-zoomed');
-    lbImgEl.style.transform = '';
-    lbZoomBtnEl.textContent = '1× / 2×';
+    applyImageTransform();
 
     if (!lbNickInput.value) lbNickInput.value = getSavedNickname();
     syncComposerPasscodeUI();
@@ -821,16 +1059,21 @@ export function createProGallery({
 
     lbEl.classList.add('is-open');
     requestAnimationFrame(() => lbEl.classList.add('is-visible'));
+    pushNavHistory('lightbox');
     renderLightboxCurrent();
   }
 
-  function closeLightbox() {
-    setSheetOpen(false);
+  function closeLightbox(fromPopstate = false) {
+    if (!lbEl.classList.contains('is-open')) return;
+    if (state.sheetOpen) setSheetOpen(false, true);
+    state.zoomScale = 1;
+    applyImageTransform();
     lbEl.classList.remove('is-visible');
     setTimeout(() => {
       lbEl.classList.remove('is-open');
       state.lightboxIndex = -1;
     }, 220);
+    if (!fromPopstate) popNavHistoryIf('lightbox');
   }
 
   function stepLightbox(delta) {
@@ -838,10 +1081,10 @@ export function createProGallery({
     const next = state.lightboxIndex + delta;
     if (next < 0 || next >= state.lightboxList.length) return;
     state.lightboxIndex = next;
-    state.zoomed = false;
-    lbImgEl.classList.remove('is-zoomed');
-    lbImgEl.style.transform = '';
-    lbZoomBtnEl.textContent = '1× / 2×';
+    state.zoomScale = 1;
+    state.panX = 0;
+    state.panY = 0;
+    applyImageTransform();
     renderLightboxCurrent();
   }
 
@@ -1346,9 +1589,11 @@ export function createProGallery({
   return {
     refreshAll,
     show() {
+      const wasOpen = state.isOpen;
       state.isOpen = true;
       rootEl.classList.add('is-open');
       renderFolderBar();
+      if (!wasOpen) pushNavHistory('wall');
       requestAnimationFrame(() => {
         rootEl.classList.add('is-visible');
         renderGrid();
@@ -1356,7 +1601,7 @@ export function createProGallery({
     },
     hide() {
       state.isOpen = false;
-      closeLightbox();
+      closeLightbox(true);
       closeDialog();
       rootEl.classList.remove('is-visible');
       setTimeout(() => {
@@ -1379,6 +1624,7 @@ export function createProGallery({
     },
     destroy() {
       if (resizeObserver) resizeObserver.disconnect();
+      if (popstateHandler) window.removeEventListener('popstate', popstateHandler);
       if (state.realtimeChannel) supabase.removeChannel(state.realtimeChannel);
     },
   };

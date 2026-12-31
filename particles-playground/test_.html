@@ -9,7 +9,7 @@
   <link
     href="https://gs.jurieo.com/gemini/fonts-googleapis/css2?family=Great+Vibes&family=Ma+Shan+Zheng&family=Long+Cang&family=Noto+Sans+SC:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="./gallery.css?v=20270102">
+  <link rel="stylesheet" href="./gallery.css?v=20270103">
   <style>
     html {
       margin: 0;
@@ -1804,7 +1804,7 @@
     // Gesture recognition removed — using UI controls instead
     import QRCode from 'https://esm.sh/qrcode@1.5.3';
     import gsap from 'https://esm.sh/gsap@3.12.5';
-    import { createProGallery } from './gallery.js?v=20270102';
+    import { createProGallery } from './gallery.js?v=20270103';
 
     const CONFIG = {
       goldCount: 1200, silverCount: 800, gemCount: 700, emeraldCount: 550, dustCount: 2400,
@@ -1985,6 +1985,14 @@
         nyMemoryPhotos: NY_MEMORY_PHOTOS,
         onDataChange: syncProGalleryDataTo3D,
         onRequestUpload: (folderId) => openUploadModalForFolder(folderId),
+        onRequestBackToRing: () => {
+          hideDragCanvas();
+          ringFullscreenRequested = false;
+          currentState = STATE.RING;
+          renderRingView();
+          updateHTMLOverlay();
+          saveAppState();
+        },
       });
       proGallery.refreshAll();
       // 尝试自动播放（若从入口页衔接或桌面允许自动播放则直接出声）
